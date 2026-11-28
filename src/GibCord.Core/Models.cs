@@ -103,6 +103,11 @@ public sealed class User
     public bool SpotifyConnected { get; set; }
     public string? PasswordIssue { get; set; }
     public JsonElement Settings { get; set; }
+    /// <summary>6.7: wersja zaakceptowanego regulaminu i obecna (okno „Regulamin GibCorda”, gdy Terms &lt; TermsCurrent).</summary>
+    public int Terms { get; set; }
+    public int TermsCurrent { get; set; }
+    /// <summary>6.7: konto zaplanowane do usunięcia (ms) — zalogowanie w ciągu 14 dni to anuluje.</summary>
+    public long? DeleteAt { get; set; }
 
     [JsonIgnore] public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName!;
     [JsonIgnore] public string? GameName => Game.Str("name");
@@ -651,6 +656,8 @@ public sealed class LoginResult
     public bool Mfa { get; set; }
     public string? Ticket { get; set; }
     public int? BackupCodesLeft { get; set; }
+    /// <summary>6.7: to logowanie zatrzymało usuwanie konta (14 dni na zmianę zdania).</summary>
+    public bool DeletionCancelled { get; set; }
 }
 
 /// <summary>Uprawnienia (bity jak w /api/info → permissions).</summary>

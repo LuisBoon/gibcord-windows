@@ -109,6 +109,8 @@ public sealed class Prefs
     public bool MusicDetection { get; set; } = true;
     /// <summary>Automatyczne raporty błędów na serwer (z końcówką dziennika, bez tokenów i e-maili).</summary>
     public bool SendErrorReports { get; set; } = true;
+    /// <summary>6.7: wersje testowe (beta) z GitHuba — tylko aplikacja z instalatora; Sklep aktualizuje sam.</summary>
+    public bool BetaUpdates { get; set; }
     /// <summary>Gry dodane ręcznie: plik (małymi literami, z .exe) → nazwa do pokazania.</summary>
     public Dictionary<string, string> MyGames { get; set; } = [];
     /// <summary>Pliki oznaczone „To nie gra” — wykrywanie je pomija.</summary>

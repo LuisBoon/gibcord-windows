@@ -477,7 +477,7 @@ public sealed class Shell : Grid
 
     // ───────────────────────── wątki (panel z boku) ─────────────────────────
 
-    public bool ThreadOpen => _thread is not null || _search is not null || _inbox is not null;
+    public bool ThreadOpen => _thread is not null || _search is not null || _inbox is not null || _help is not null;
     public ChatView? CurrentChat => _chat;
 
     // ── wyszukiwarka (ten sam panel z prawej co wątek) ──
@@ -488,6 +488,7 @@ public sealed class Shell : Grid
         if (_search is not null) { _search.Focus(text); return; }
         CloseThread(refresh: false);
         CloseInbox();
+        CloseHelp();
         _search = new SearchPanel(this, text);
         _threadHost.Child = _search;
         _threadHost.Visibility = Visibility.Visible;
@@ -505,7 +506,35 @@ public sealed class Shell : Grid
         if (refresh) { _members.Refresh(); _chat?.RefreshHeader(); _chat?.FocusComposer(); }
     }
 
-    public void CloseSidePanel() { CloseInbox(); CloseSearch(refresh: true); CloseThread(); }
+    public void CloseSidePanel() { CloseHelp(); CloseInbox(); CloseSearch(refresh: true); CloseThread(); }
+
+    // ── 6.7: pomoc (częste pytania, „Zgłoś problem”, moje zgłoszenia) — ten sam panel z prawej ──
+    HelpPanel? _help;
+
+    public void OpenHelp()
+    {
+        if (!S.Loaded) return;
+        if (_help is not null) { _help.FocusSearch(); return; }
+        CloseSettings();
+        CloseThread(refresh: false);
+        CloseSearch(refresh: false);
+        CloseInbox();
+        _help = new HelpPanel(this);
+        _threadHost.Child = _help;
+        _threadHost.Visibility = Visibility.Visible;
+        Motion.SlideIn(_threadHost, new System.Numerics.Vector3(40, 0, 0));
+        _members.Refresh();
+    }
+
+    void CloseHelp()
+    {
+        if (_help is null) return;
+        _help.Dispose();
+        _help = null;
+        _threadHost.Child = null;
+        _threadHost.Visibility = Visibility.Collapsed;
+        _members.Refresh();
+    }
 
     // ── skrzynka (wzmianki, zapisane, przypomnienia) — ten sam panel z prawej ──
     public void OpenInbox(string tab = "mentions")
@@ -514,6 +543,7 @@ public sealed class Shell : Grid
         if (_inbox is not null) { CloseInbox(); return; }
         CloseThread(refresh: false);
         CloseSearch(refresh: false);
+        CloseHelp();
         _inbox = new InboxPanel(this, tab);
         _threadHost.Child = _inbox;
         _threadHost.Visibility = Visibility.Visible;
@@ -632,6 +662,7 @@ public sealed class Shell : Grid
         CloseThread(refresh: false);
         CloseSearch(refresh: false);
         CloseInbox();
+        CloseHelp();
         var view = new ChatView(this, t.ChannelId, tid);
         _thread = view;
         _threadHost.Child = view;

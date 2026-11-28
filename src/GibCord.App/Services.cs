@@ -302,7 +302,7 @@ public static class Updater
         try
         {
             // Wersja zwykła (6.0.0, 6.0.1…) dostaje tylko zwykłe wydania; beta — także kolejne bety (i zwykłe, gdy są nowsze).
-            _mgr ??= new UpdateManager(new GithubSource(Repo, null, prerelease: IsPrerelease));
+            _mgr ??= NewManager();
             if (!_mgr.IsInstalled) return;
             while (true)
             {
@@ -312,6 +312,20 @@ public static class Updater
             }
         }
         catch (Exception ex) { App.Log("Aktualizacje: " + ex.Message); }
+    }
+
+    /// <summary>Wersja zwykła dostaje tylko zwykłe wydania; beta (albo 6.7: włączone „Wersje testowe”) — także bety.</summary>
+    static UpdateManager NewManager() => new(new GithubSource(Repo, null, prerelease: IsPrerelease || App.Prefs.BetaUpdates));
+
+    /// <summary>6.7: przełącznik „Wersje testowe (beta)” — następne sprawdzenie bierze pod uwagę bety (albo już nie).</summary>
+    public static void SetBeta(bool on)
+    {
+        lock (typeof(Updater))
+        {
+            if (_checking is { IsCompleted: false } || _ready is not null) return; // trwa pobieranie albo czeka gotowa wersja — zmiana od następnego uruchomienia
+            try { if (_mgr is not null) _mgr = NewManager(); } catch (Exception ex) { App.Log("Aktualizacje: " + ex.Message); }
+        }
+        App.Log($"Aktualizacje: wersje testowe {(on ? "włączone" : "wyłączone")}");
     }
 
     static Task<string?>? _checking;

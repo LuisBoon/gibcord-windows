@@ -127,8 +127,42 @@ public sealed class GibCordApi : IDisposable
     public Task<LoginResult> LoginMfa(string ticket, string code, CancellationToken ct = default) =>
         Send<LoginResult>(HttpMethod.Post, "login/mfa", new { ticket, code = code.Replace(" ", "").Replace("-", "") }, ct);
     public Task Logout(CancellationToken ct = default) => Send(HttpMethod.Post, "logout", ct: ct);
-    public Task<LoginResult> Register(string username, string password, string? displayName, string? email, CancellationToken ct = default) =>
-        Send<LoginResult>(HttpMethod.Post, "register", new { username = username.Trim().TrimStart('@'), password, displayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim(), email = string.IsNullOrWhiteSpace(email) ? null : email.Trim() }, ct);
+    public Task<LoginResult> Register(string username, string password, string? displayName, string? email, bool acceptTerms = false, CancellationToken ct = default) =>
+        Send<LoginResult>(HttpMethod.Post, "register", new { username = username.Trim().TrimStart('@'), password, displayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim(), email = string.IsNullOrWhiteSpace(email) ? null : email.Trim(), acceptTerms }, ct);
+    // ── 6.7: logowanie kodem z maila (tylko potwierdzony e-mail; odpowiedź zawsze ta sama — nie zdradza, czy konto istnieje) ──
+    public Task LoginEmail(string login, CancellationToken ct = default) => Send(HttpMethod.Post, "login/email", new { login = login.Trim() }, ct);
+    public Task<LoginResult> LoginEmailCode(string login, string code, CancellationToken ct = default) =>
+        Send<LoginResult>(HttpMethod.Post, "login/email/code", new { login = login.Trim(), code = PrivacyText.CodeDigits(code) }, ct);
+    // ── 6.7: prywatność i dane, regulamin ──
+    public Task<PrivacyInfo> GetPrivacy(CancellationToken ct = default) => Send<PrivacyInfo>(HttpMethod.Get, "me/privacy", ct: ct);
+    public Task AcceptTerms(CancellationToken ct = default) => Send(HttpMethod.Post, "me/terms", new { }, ct);
+    public Task StartExport(CancellationToken ct = default) => Send(HttpMethod.Post, "me/export", new { }, ct);
+    /// <summary>Usunięcie konta za 14 dni (hasło + nazwa konta); zwraca termin (ms).</summary>
+    public async Task<long> DeleteAccount(string password, string confirm, CancellationToken ct = default) =>
+        (await Send(HttpMethod.Post, "me/delete", new { password, confirm }, ct).ConfigureAwait(false)).Long("deleteAt") ?? 0;
+    /// <summary>Paczka danych (ZIP) z nazwą pliku z nagłówka.</summary>
+    public async Task<(byte[] Data, string? Name)> DownloadExport(CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, "api/v1/me/export/file");
+        if (Token is not null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromMinutes(10));
+        using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        if (!res.IsSuccessStatusCode)
+        {
+            var body = await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            string? msg = null; try { msg = JsonDocument.Parse(body).RootElement.Str("error"); } catch { }
+            throw new ApiException((int)res.StatusCode, msg ?? "Nie udało się pobrać paczki");
+        }
+        var name = PrivacyText.FileNameFrom(res.Content.Headers.ContentDisposition?.ToString());
+        return (await res.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false), name);
+    }
+    // ── 6.7: pomoc — zgłoszenia problemów ──
+    public async Task<long> SupportSend(string text, string log, object info, CancellationToken ct = default) =>
+        (await Send(HttpMethod.Post, "support", new { text, log, info }, ct).ConfigureAwait(false)).Long("id") ?? 0;
+    public async Task<List<SupportTicket>> SupportMine(CancellationToken ct = default) =>
+        (await Send(HttpMethod.Get, "support/mine", ct: ct).ConfigureAwait(false)).Prop("tickets").To<List<SupportTicket>>() ?? [];
+    public Task SupportReply(long id, string text, CancellationToken ct = default) => Send(HttpMethod.Post, $"support/{id}/reply", new { text }, ct);
     /// <summary>GET /api/me — działa też przy bramce e-mail (emailGate:true).</summary>
     public async Task<(User Me, bool EmailGate)> GetMe(CancellationToken ct = default)
     {

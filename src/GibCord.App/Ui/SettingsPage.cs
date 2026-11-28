@@ -74,6 +74,7 @@ public sealed partial class SettingsPage : Grid
         Item("account", "", "Konto");
         Item("security", "", "Bezpieczeństwo");
         Item("privacy", "", "Prywatność i blokady");
+        Item("data", "\uE8B7", "Prywatność i dane"); // 6.7: paczka danych, usunięcie konta, regulamin
         Head("APLIKACJA");
         Item("voice", "", "Głos i wideo");
         Item("notify", "", "Powiadomienia");
@@ -95,6 +96,7 @@ public sealed partial class SettingsPage : Grid
             case "account": Account(); break;
             case "security": Security(); break;
             case "privacy": Privacy(); break;
+            case "data": DataSection(); break;
             case "voice": Voice(); break;
             case "notify": Notify(); break;
             case "app": AppSection(); break;
@@ -823,6 +825,11 @@ public sealed partial class SettingsPage : Grid
             U.T("Pokazuje w grze, kto jest na kanale i kto mówi.", 12, null, Theme.Mu2, wrap: true)));
         _body.Add(ClipsCard(p));
         _body.Add(Card(Label("Aktualizacje"), U.T($"Masz wersję {Updater.Version}. Nowe wersje instalują się same po ponownym uruchomieniu.", 13, null, Theme.Mu, wrap: true),
+            // 6.7: kanał beta — tylko wersja z instalatora (Velopack); wersję ze Sklepu aktualizuje Sklep
+            Platform.IsPackaged
+                ? (UIElement)U.T("Wersja ze Sklepu Microsoft aktualizuje się przez Sklep — wersje testowe (beta) są tylko w aplikacji z gibcord.pl/pobierz.", 12, null, Theme.Mu2, wrap: true)
+                : U.V(4, Toggle("Wersje testowe (beta)", p.BetaUpdates, v => { p.BetaUpdates = v; p.Save(); Updater.SetBeta(v); _sh.Info(v ? "Włączono wersje testowe — nowości dostaniesz wcześniej (mogą mieć błędy)." : "Wyłączono wersje testowe — następna aktualizacja będzie zwykłą wersją."); }),
+                    U.T("Dostajesz nowości wcześniej, zanim trafią do wszystkich. Mogą mieć błędy — zgłaszaj je przez Pomoc.", 11.5, null, Theme.Mu2, wrap: true)),
             U.Ghost("Sprawdź teraz", async () =>
             {
                 var err = await Updater.Check(v => _sh.ShowUpdate(v));
@@ -833,6 +840,9 @@ public sealed partial class SettingsPage : Grid
         foreach (var (k, w) in Shortcuts) keys.Add(Shortcut(k, w));
         keys.Add(Toggle("Skróty Ctrl+Shift+M i Ctrl+Shift+D w całym systemie w trakcie rozmowy", p.GlobalShortcuts, v => { p.GlobalShortcuts = v; p.Save(); _sh.W.Keys?.Sync(); }));
         _body.Add(Card(keys));
+        _body.Add(Card(Label("Pomoc i zgłaszanie problemów"),
+            U.T("Częste pytania i „Zgłoś problem” — odpowiedź przyjdzie jako prywatna wiadomość.", 12.5, null, Theme.Mu, wrap: true),
+            U.Ghost("Otwórz pomoc", () => _sh.OpenHelp(), 34).With(b => b.HorizontalAlignment = HorizontalAlignment.Left)));
         _body.Add(Card(Label("Pomoc i diagnostyka"),
             U.T("Coś nie działa (np. głos)? Skopiuj dane diagnostyczne i wklej je osobie, która pomaga. Nie zawierają haseł ani treści wiadomości.", 12.5, null, Theme.Mu, wrap: true),
             Toggle("Wysyłaj automatycznie raporty błędów", p.SendErrorReports, v => { p.SendErrorReports = v; p.Save(); }),

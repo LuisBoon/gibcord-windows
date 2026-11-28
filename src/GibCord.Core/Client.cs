@@ -109,9 +109,17 @@ public sealed partial class GibCordClient : IAsyncDisposable
         return r;
     }
 
-    public async Task<LoginResult> Register(string username, string password, string? displayName, string? email)
+    /// <summary>6.7: logowanie 6-cyfrowym kodem z maila (zamiast hasła).</summary>
+    public async Task<LoginResult> LoginEmailCode(string login, string code)
     {
-        var r = await Api.Register(username, password, displayName, email);
+        var r = await Api.LoginEmailCode(login.Trim().TrimStart('@'), code);
+        if (r.Token is not null) Accept(r.Token);
+        return r;
+    }
+
+    public async Task<LoginResult> Register(string username, string password, string? displayName, string? email, bool acceptTerms = false)
+    {
+        var r = await Api.Register(username, password, displayName, email, acceptTerms);
         if (r.Token is not null) Accept(r.Token);
         return r;
     }

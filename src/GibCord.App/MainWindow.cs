@@ -138,7 +138,7 @@ public sealed class MainWindow : Window
             if (Options.View == "overlay") _overlay = new GameOverlay(Client, Dq, () => true); // obraz nakładki zapisuje się obok zrzutu
             if (Options.View is "accounts" or "loginacc")
                 Accounts.Demo = [(new AccountInfo { Id = 7, Username = "bonkus", Name = "bonkus", Color = "#ffd27a" }, 3), (new AccountInfo { Id = 8, Username = "gibek_test", Name = "Gibek (test)", Color = "#9fe3d5" }, 0)];
-            if (Options.View is "login" or "loginacc" or "winterlogin") ShowLogin(null);
+            if (Options.View is "login" or "loginacc" or "winterlogin" or "loginmail" or "register") ShowLogin(null);
             else if (Options.View == "updating") { var (t, b) = ShowUpdating(); t.Text = "Pobieranie GibCorda 6.0.9…"; b.IsIndeterminate = false; b.Value = 42; } // zrzut ekranu aktualizacji przy starcie
             else ShowShell();
             Activate();
@@ -239,6 +239,8 @@ public sealed class MainWindow : Window
             Inbox.Load(me);
             ErrorReport.SendSaved(); // raport z poprzedniego uruchomienia (awaria albo zabite zawieszone okno)
         };
+        // 6.7: po wczytaniu stanu — powitanie po anulowaniu usuwania konta, okno regulaminu dla kont sprzed 6.7
+        Client.Store.Changed += c => { if (c.Kind is ChangeKind.All && Client.Store.Me.Id != 0) PrivacyUi.OnState(_shell); };
         // przypomnienia „przypomnij mi o tej wiadomości”
         var remindTimer = Dq.CreateTimer();
         remindTimer.Interval = TimeSpan.FromSeconds(20);
