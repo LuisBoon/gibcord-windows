@@ -59,7 +59,7 @@ public sealed partial class SettingsPage
         host.Children.Clear();
         var ex2 = p.Export;
         var st = ex2?.Status;
-        var action = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var action = new WrapPanel { Spacing = 12 }; // podpis przechodzi pod przycisk, gdy się nie mieści
         if (st == "working")
             action.Add(U.Ghost("Przygotowuję…", () => { }, 36).With(b => b.IsEnabled = false),
                 DataHint("Zwykle trwa to od kilku sekund do kilku minut." + (p.Email is not null && p.EmailVerified ? $" Dostaniesz też maila na {p.Email}." : "")));
@@ -91,7 +91,7 @@ public sealed partial class SettingsPage
         host.Add(DataCard("", Theme.Red, "Usuń konto",
             "Konto zniknie po 14 dniach. Do tego czasu wystarczy się zalogować, żeby je przywrócić. Potem usuniemy profil, pliki i prywatne rozmowy; Twoje wiadomości na serwerach zostaną podpisane „Usunięty użytkownik”.",
             block is null ? null : U.Box(U.T(block, 12.5, U.Semi, Theme.Fg, wrap: true), U.Alpha("#ff6b81", .14), 10, U.Th(12, 8)),
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 }.Add(del, DataHint("Zapytamy o hasło i nazwę konta."))));
+            new WrapPanel { Spacing = 12 }.Add(del, DataHint("Zapytamy o hasło i nazwę konta."))));
 
         var foot = new WrapPanel { Spacing = 16 };
         foot.Add(U.T(p.TermsCurrent > 0 && p.Terms >= p.TermsCurrent ? $"Zaakceptowano regulamin {PlDay(p.TermsAt)} (wersja {p.Terms})" : "Regulamin czeka na Twoją akceptację", 12.5, null, Theme.Mu2),
