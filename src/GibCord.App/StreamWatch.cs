@@ -76,6 +76,7 @@ static class StreamWatch
     static void Report(GibCordClient c, Dictionary<string, object?>? d)
     {
         if (d is null || Options.Demo) return;
+        if (d.TryGetValue("peer", out var pe) && pe is long pu) d["layer"] = c.Voice.ScreenLayer(pu); // 6.6.2: zamówiona warstwa (mały podgląd ≠ cięcie)
         _ = Task.Run(async () => { try { await c.Api.PostJson("diag/stream", d).ConfigureAwait(false); } catch { } });
     }
 

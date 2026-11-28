@@ -592,7 +592,17 @@ public sealed class VoiceView : Grid, IDisposable
             t.Video.Visibility = Visibility.Visible;
             Draw(key, cam);
         }
-        foreach (var f in C.Voice.Feeds.Where(f => f.Screen)) if (_video.ContainsKey("screen:" + f.TrackSid)) Draw("screen:" + f.TrackSid, f);
+        foreach (var f in C.Voice.Feeds.Where(f => f.Screen))
+            if (_video.TryGetValue("screen:" + f.TrackSid, out var sv)) { Draw("screen:" + f.TrackSid, f); ReportView(sv.Img, f); }
+    }
+
+    // 6.6.2: jak duży jest obraz transmisji na ekranie → serwer przysyła pasującą warstwę (mały podgląd = dużo mniej danych)
+    void ReportView(Image img, VideoFeed f)
+    {
+        if (!img.IsLoaded || img.Visibility != Visibility.Visible) return;
+        var (bw, bh) = U.PixelSize(img);
+        var h = ScreenViewPicker.Fitted(bw, bh, f.Width, f.Height);
+        if (h > 0) C.Voice.ReportScreenView(f.UserId, "scena", h);
     }
 
     void Draw(string key, VideoFeed feed)

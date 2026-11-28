@@ -128,5 +128,8 @@ public sealed class PipWindow : Window
             b.Invalidate();
         }, mw, mh);
         _bmp = b;
+        // 6.6.2: okienko transmisji też mówi, jak duży jest obraz (małe okienko = niższa warstwa)
+        var vh = GibCord.Core.Voice.ScreenViewPicker.Fitted(mw, mh, feed.Width, feed.Height);
+        if (vh > 0) c.Voice.ReportScreenView(_uid, "okienko", vh);
     }
 }

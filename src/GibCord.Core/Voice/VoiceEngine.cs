@@ -41,6 +41,8 @@ public sealed class VoiceEngine : IAsyncDisposable
     readonly ConcurrentDictionary<string, VideoFeed> _feeds = new();
     readonly ConcurrentDictionary<long, long> _remoteLoudAt = new();
     readonly HashSet<long> _watching = [];
+    readonly Dictionary<long, ScreenViewPicker> _views = []; // 6.6.2: uid → którą warstwę transmisji pobierać (wg wielkości obrazu)
+    System.Threading.Timer? _viewTimer;
     readonly System.Threading.Channels.Channel<AudioFrame> _micQ = System.Threading.Channels.Channel.CreateBounded<AudioFrame>(new BoundedChannelOptions(16) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     readonly float[] _micAcc = new float[FrameSamples];
     readonly float[] _revAcc = new float[FrameSamples];
@@ -196,6 +198,8 @@ public sealed class VoiceEngine : IAsyncDisposable
         if (e2ee is not null) InstallRing(); // klucze na swoich miejscach w pierścieniu (z opcji klucz trafia na miejsce 0)
         State = VoiceState.Connected;
         foreach (var p in room.RemoteParticipants.Values) ApplySubscriptions(p);
+        _viewTimer?.Dispose();
+        _viewTimer = new System.Threading.Timer(_ => { try { TickViews(); } catch { } }, null, 500, 500);
         Raise();
         _micPump = Task.Run(() => MicPump(_cts.Token));
         await PublishMic().ConfigureAwait(false);
@@ -212,7 +216,8 @@ public sealed class VoiceEngine : IAsyncDisposable
         _audio.Clear();
         _feeds.Clear();
         _remoteLoudAt.Clear();
-        lock (_gate) _watching.Clear();
+        _viewTimer?.Dispose(); _viewTimer = null;
+        lock (_gate) { _watching.Clear(); _views.Clear(); }
         _micTrack = null; _micSid = null;
         _screenTrack = null; _screenSid = null; _screenAudioTrack = null; _screenAudioSid = null;
         var cam = _camSrc; _camSrc = null; _camTrack = null; _camSid = null;
@@ -403,7 +408,7 @@ public sealed class VoiceEngine : IAsyncDisposable
 
     /// <summary>Zacznij oglądać transmisję osoby (obraz + dźwięk ekranu).</summary>
     public void Watch(long uid) { lock (_gate) _watching.Add(uid); Resubscribe(uid); Raise(); }
-    public void Unwatch(long uid) { lock (_gate) _watching.Remove(uid); Resubscribe(uid); Raise(); }
+    public void Unwatch(long uid) { lock (_gate) { _watching.Remove(uid); _views.Remove(uid); } Resubscribe(uid); Raise(); }
     public bool IsWatching(long uid) { lock (_gate) return _watching.Contains(uid); }
 
     /// <summary>
@@ -414,6 +419,56 @@ public sealed class VoiceEngine : IAsyncDisposable
     {
         lock (_gate) { if (_videoPaused == on) return; _videoPaused = on; }
         if (_room is { } room) foreach (var p in room.RemoteParticipants.Values) ApplySubscriptions(p);
+    }
+
+    // ───────────────────────── 6.6.2: jakość oglądanej transmisji wg wielkości obrazu ─────────────────────────
+
+    /// <summary>
+    /// Okno zgłasza (przy rysowaniu klatki), że obraz transmisji osoby <paramref name="uid"/> jest widoczny w miejscu
+    /// <paramref name="source"/> („scena”, „okienko”) i ma <paramref name="deviceHeight"/> pikseli ekranu wysokości.
+    /// Serwer przesyła wtedy tylko pasującą warstwę (patrz <see cref="ScreenViewPicker"/>).
+    /// </summary>
+    public void ReportScreenView(long uid, string source, int deviceHeight)
+    {
+        bool changed; VideoQuality q;
+        lock (_gate)
+        {
+            if (!_watching.Contains(uid)) return;
+            if (!_views.TryGetValue(uid, out var v)) _views[uid] = v = new ScreenViewPicker();
+            var now = Environment.TickCount64;
+            v.Report(source, deviceHeight, now);
+            changed = v.Update(now); q = v.Current;
+        }
+        if (changed) ApplyView(uid, q);
+    }
+
+    /// <summary>Warstwa, o którą prosimy dla transmisji osoby: „low”, „medium” albo „high” (do raportu czujnika cięcia).</summary>
+    public string ScreenLayer(long uid)
+    {
+        lock (_gate) return !_views.TryGetValue(uid, out var v) ? "high" : v.Current switch { VideoQuality.Low => "low", VideoQuality.Medium => "medium", _ => "high" };
+    }
+
+    void TickViews()
+    {
+        List<(long Uid, VideoQuality Q)>? apply = null;
+        lock (_gate)
+        {
+            var now = Environment.TickCount64;
+            foreach (var (uid, v) in _views) if (v.Update(now)) (apply ??= []).Add((uid, v.Current));
+        }
+        if (apply is not null) foreach (var (uid, q) in apply) ApplyView(uid, q);
+    }
+
+    void ApplyView(long uid, VideoQuality q)
+    {
+        if (_room is not { } room) return;
+        foreach (var p in room.RemoteParticipants.Values)
+        {
+            if (Uid(p) != uid) continue;
+            foreach (var pub in p.TrackPublications.Values)
+                if (pub is RemoteTrackPublication rp && rp.Source == TrackSource.SourceScreenshare && rp.IsSubscribed)
+                    try { rp.SetVideoQuality(q); } catch { } // transmisja bez warstw (np. ze starej aplikacji) — nie ma czego wybierać
+        }
     }
 
     /// <summary>Kamery pobieramy tylko, gdy widok kanału jest na ekranie.</summary>
@@ -436,6 +491,12 @@ public sealed class VoiceEngine : IAsyncDisposable
         {
             var feed = new VideoFeed { UserId = uid, Screen = pub.Source == TrackSource.SourceScreenshare, TrackSid = pub.Sid, Source = track };
             if (!_feeds.TryAdd(pub.Sid, feed)) return;
+            if (feed.Screen) // 6.6.2: nowa subskrypcja zaczyna od pełnej warstwy — przypominamy, o którą prosimy
+            {
+                VideoQuality? q = null;
+                lock (_gate) if (_views.TryGetValue(uid, out var v)) q = v.Current;
+                if (q is { } qq && qq != VideoQuality.High) try { pub.SetVideoQuality(qq); } catch { }
+            }
             var ct = _cts?.Token ?? CancellationToken.None;
             var since = Environment.TickCount64;
             _ = Task.Run(async () =>
