@@ -253,8 +253,8 @@ public sealed partial class AdminMail
                 name, aliases, U.T("Poczta na aliasy trafi do tej skrzynki. Wpisz samą część przed @.", 11, null, Theme.Mu2), sig, buttons));
         }
         // nowa skrzynka
-        var lp = new TextBox { Header = "Adres", PlaceholderText = "np. hubert", MaxLength = 40, Width = 220 };
-        var dn = new TextBox { Header = "Nazwa nadawcy", PlaceholderText = "np. Hubert z GibCorda", MaxLength = 60, Width = 260 };
+        var lp = new TextBox { Header = "Adres", PlaceholderText = "np. jan", MaxLength = 40, Width = 220 };
+        var dn = new TextBox { Header = "Nazwa nadawcy", PlaceholderText = "np. Jan z GibCorda", MaxLength = 60, Width = 260 };
         body.Children.Add(Card(U.H(8, U.I("", 15), U.T("Nowa skrzynka", 14, U.Bold)),
             U.H(10, lp, U.T("@" + _domain, 13, U.Semi, Theme.Mu).With(t => { t.VerticalAlignment = VerticalAlignment.Bottom; t.Margin = U.Th(0, 0, 0, 8); }), dn),
             U.Primary("Utwórz", async () =>

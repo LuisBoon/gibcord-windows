@@ -56,7 +56,7 @@ public sealed class LoginPage : Grid
         // uruchomienie z innym serwerem (--server) — wyraźne ostrzeżenie: spreparowany skrót mógłby podsunąć fałszywy serwer do zbierania haseł
         if (Options.OtherServer)
             _form.Children.Add(U.Box(U.T($"Uwaga: logujesz się do innego serwera niż GibCord — {new Uri(Options.Server).Authority}. Jeśli nie wiesz, skąd ten skrót, nie podawaj tu hasła.", 12.5, U.Semi, U.B("#ffffff"), wrap: true), U.B("#d6455e"), 10, U.Th(12, 8)));
-        var user = Field("Twoja nazwa użytkownika");
+        var user = Field("Nazwa użytkownika albo e-mail");
         var pass = new PasswordBox { PlaceholderText = "Hasło", Height = 42, FontSize = 14, CornerRadius = new CornerRadius(10), Padding = U.Th(12, 10) };
         Button? go = null;
         void Submit() { if (go is not null) _ = DoLogin(user.Text, pass.Password, go); }
@@ -187,7 +187,7 @@ public sealed class LoginPage : Grid
     async Task DoLogin(string user, string pass, Button go)
     {
         if (_busy) return;
-        if (string.IsNullOrWhiteSpace(user) || string.IsNullOrEmpty(pass)) { SetError("Wpisz nazwę użytkownika i hasło."); return; }
+        if (string.IsNullOrWhiteSpace(user) || string.IsNullOrEmpty(pass)) { SetError("Wpisz nazwę użytkownika (albo e-mail) i hasło."); return; }
         _busy = true; go.IsEnabled = false; SetError(null);
         try
         {
