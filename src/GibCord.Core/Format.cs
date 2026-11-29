@@ -7,7 +7,11 @@ public static class Format
 {
     public static readonly CultureInfo Pl = CultureInfo.GetCultureInfo("pl-PL");
 
-    public static DateTime Local(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().DateTime;
+    /// <summary>6.7.1: daty spoza zakresu DateTime (np. wydarzenie z datą 9e15 z serwera) dają skrajny dzień zamiast wyjątku
+    /// (dzień zapasu z obu stron — przesunięcie strefy czasowej i dodanie paru godzin dalej się mieszczą).</summary>
+    public const long MinMs = -62_135_510_400_000, MaxMs = 253_402_214_400_000; // 0001-01-02 i 9999-12-31 (UTC)
+
+    public static DateTime Local(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(Math.Clamp(ms, MinMs, MaxMs)).ToLocalTime().DateTime;
     public static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     public static string Time(long ms) => Local(ms).ToString("HH:mm", Pl);

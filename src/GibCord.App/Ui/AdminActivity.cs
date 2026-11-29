@@ -50,7 +50,7 @@ public sealed class AdminActivity : StackPanel
         var m = (long)Math.Round(min);
         return m >= 60 ? $"{m / 60} h {m % 60} min" : $"{m} min";
     }
-    static string Time(double ms) => DateTimeOffset.FromUnixTimeMilliseconds((long)ms).ToLocalTime().ToString("HH:mm");
+    static string Time(double ms) => Format.Local((long)ms).ToString("HH:mm");
     static string DayName(DateTime d) => d.Date == DateTime.Today ? "dziś" : d.Date == DateTime.Today.AddDays(-1) ? "wczoraj" : d.ToString("ddd d MMM", Pl);
 
     void AddUser(JsonElement u) { if (u.To<User>() is { } x && !S.Users.ContainsKey(x.Id)) S.Users[x.Id] = x; }
@@ -284,7 +284,7 @@ public sealed class AdminActivity : StackPanel
                 var u = r.Prop("user");
                 AddUser(u);
                 body.Children.Clear();
-                var created = Num(u, "createdAt") is { } c ? DateTimeOffset.FromUnixTimeMilliseconds((long)c).ToLocalTime().ToString("d MMMM yyyy", Pl) : "?";
+                var created = Num(u, "createdAt") is { } c ? Format.Local((long)c).ToString("d MMMM yyyy", Pl) : "?";
                 body.Children.Add(U.H(12, new Avatar(48).Set(S, _sh.C.Api, uid, null),
                     U.V(2, U.T(S.NameOf(uid), 17, U.Bold), U.T($"@{u.Str("username")} · konto od {created} · {Num(u, "messages") ?? 0:0} wiad.", 12, null, Theme.Mu),
                         U.T("Mail: " + (u.Str("email") ?? "brak") + (u.Prop("emailVerified").ValueKind == JsonValueKind.True ? " ✓" : ""), 12, null, Theme.Mu))));
@@ -328,7 +328,7 @@ public sealed class AdminActivity : StackPanel
                     var live = v.Prop("live").ValueKind == JsonValueKind.True;
                     var onMin = Num(v, "onMin") ?? 0;
                     var devs = v.Prop("devices").ValueKind == JsonValueKind.Array ? string.Join(", ", v.Prop("devices").EnumerateArray().Select(x => x.GetString())) : "";
-                    var day = DayName(DateTimeOffset.FromUnixTimeMilliseconds((long)st).LocalDateTime);
+                    var day = DayName(Format.Local((long)st));
                     visits.Children.Add(new Grid().Cols("*", "auto").Add(
                         U.V(0, U.T($"{day} {Time(st)} – {(live ? "teraz" : Time(en))}", 12.5, U.Semi), U.T((onMin > 0 ? $"na ekranie {Dur(onMin)}" : "tylko w tle") + (devs.Length > 0 ? " · " + devs : ""), 11, null, Theme.Mu2)).At(0, 0),
                         U.T(Dur((en - st) / 60_000), 12, U.Bold, live ? Theme.Green : Theme.Mu).At(0, 1)));
@@ -340,7 +340,7 @@ public sealed class AdminActivity : StackPanel
                 foreach (var x in r.Prop("devices").ValueKind == JsonValueKind.Array ? r.Prop("devices").EnumerateArray() : Enumerable.Empty<JsonElement>())
                 {
                     var online = x.Prop("online").ValueKind == JsonValueKind.True;
-                    var since = Num(x, "createdAt") is { } c2 ? DateTimeOffset.FromUnixTimeMilliseconds((long)c2).ToLocalTime().ToString("d MMM HH:mm", Pl) : "";
+                    var since = Num(x, "createdAt") is { } c2 ? Format.Local((long)c2).ToString("d MMM HH:mm", Pl) : "";
                     var seen = Num(x, "lastSeen") is { } ls ? Format.When((long)ls) : "";
                     devices.Children.Add(new Grid().Cols("*", "auto").Add(
                         U.V(0, U.T(x.Str("label") ?? "urządzenie", 12.5, U.Semi), U.T($"Zalogowany {since}" + (x.Str("ip") is { } ip ? " · IP " + ip : ""), 11, null, Theme.Mu2)).At(0, 0),
@@ -352,7 +352,7 @@ public sealed class AdminActivity : StackPanel
                 var apps = new StackPanel { Spacing = 4 };
                 foreach (var cx in r.Prop("clients").ValueKind == JsonValueKind.Array ? r.Prop("clients").EnumerateArray() : Enumerable.Empty<JsonElement>())
                 {
-                    var first = Num(cx, "firstAt") is { } fa ? DateTimeOffset.FromUnixTimeMilliseconds((long)fa).ToLocalTime().ToString("d MMM HH:mm", Pl) : "";
+                    var first = Num(cx, "firstAt") is { } fa ? Format.Local((long)fa).ToString("d MMM HH:mm", Pl) : "";
                     apps.Children.Add(new Grid().Cols("*", "auto").Add(
                         U.V(0, U.T(cx.Str("label") ?? "?", 12.5, U.Semi), U.T("pierwszy raz " + first, 11, null, Theme.Mu2)).At(0, 0),
                         U.T(Num(cx, "lastAt") is { } la ? Format.When((long)la) : "", 11.5, U.Semi, Theme.Mu).At(0, 1)));
@@ -364,7 +364,7 @@ public sealed class AdminActivity : StackPanel
                     var rel = rels.FirstOrDefault(rr => rr.Str("version") == up.Str("version"));
                     var after = Num(rel, "at") is double ra && at >= ra ? $" · {Dur((at - ra) / 60_000)} po wydaniu" : "";
                     apps.Children.Add(U.HG(8, new Ellipse { Width = 9, Height = 9, Fill = UpdateBrush },
-                        U.T($"Pobrał(a) {up.Str("version")} — {DayName(DateTimeOffset.FromUnixTimeMilliseconds((long)at).LocalDateTime)} {Time(at)}{after}", 11.5, null, Theme.Mu)));
+                        U.T($"Pobrał(a) {up.Str("version")} — {DayName(Format.Local((long)at))} {Time(at)}{after}", 11.5, null, Theme.Mu)));
                 }
                 if (apps.Children.Count == 0) apps.Children.Add(U.T("Jeszcze brak danych — zapisują się od wersji 6.0.10.", 12, null, Theme.Mu));
                 body.Children.Add(Section("Czego używa (aplikacja i wersja)", apps));

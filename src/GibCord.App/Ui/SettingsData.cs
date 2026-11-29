@@ -13,8 +13,8 @@ public sealed partial class SettingsPage
 {
     Microsoft.UI.Dispatching.DispatcherQueueTimer? _exportPoll;
     static readonly System.Globalization.CultureInfo Pl = System.Globalization.CultureInfo.GetCultureInfo("pl-PL");
-    static string PlDay(long? ms) => ms is long v ? DateTimeOffset.FromUnixTimeMilliseconds(v).ToLocalTime().ToString("d MMMM yyyy", Pl) : "";
-    static string PlTime(long? ms) => ms is long v ? DateTimeOffset.FromUnixTimeMilliseconds(v).ToLocalTime().ToString("d MMMM yyyy, HH:mm", Pl) : "";
+    static string PlDay(long? ms) => ms is long v ? Format.Local(v).ToString("d MMMM yyyy", Pl) : "";
+    static string PlTime(long? ms) => ms is long v ? Format.Local(v).ToString("d MMMM yyyy, HH:mm", Pl) : "";
 
     void DataSection()
     {

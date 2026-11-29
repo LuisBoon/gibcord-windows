@@ -56,10 +56,21 @@ public sealed partial class MessageView : Grid
         {
             var stack = new StackPanel();
             _root = stack;
-            if (row.DaySep) stack.Children.Add(DaySeparator(m.CreatedAt));
-            if (row.NewMarker) stack.Children.Add(NewSeparator());
-            stack.Children.Add(m.Type == "automod" && m.Automod.ValueKind == System.Text.Json.JsonValueKind.Object ? AutomodCard(m) : m.IsSystem ? SystemLine(m) : S.Blocked.Contains(m.AuthorId) && !_v.Revealed.Contains(m.Id) ? BlockedLine(m, row) : Normal(m, row));
-            _root = null;
+            try
+            {
+                if (row.DaySep) stack.Children.Add(DaySeparator(m.CreatedAt));
+                if (row.NewMarker) stack.Children.Add(NewSeparator());
+                stack.Children.Add(m.Type == "automod" && m.Automod.ValueKind == System.Text.Json.JsonValueKind.Object ? AutomodCard(m) : m.IsSystem ? SystemLine(m) : S.Blocked.Contains(m.AuthorId) && !_v.Revealed.Contains(m.Id) ? BlockedLine(m, row) : Normal(m, row));
+            }
+            catch (Exception ex)
+            {
+                // 6.7.1: jedna wiadomość, której nie da się narysować (np. dziwny adres w karcie bota), nie wywraca całego kanału
+                App.Log($"Wiadomość {m.Id}: nie da się narysować — {ex.GetType().Name}: {ex.Message}");
+                ErrorReport.Send("wyjątek", "Wiadomość: " + ex.GetType().Name + ": " + ex.Message, ex.ToString());
+                stack.Children.Clear();
+                stack.Children.Add(BrokenLine());
+            }
+            finally { _root = null; }
             row.Built = stack; row.BuiltGen = _v.ContentGen;
             _v.NoteBuilt();
             row.ReactSnap = m.Reactions.Count == 0 ? [] : m.Reactions.GroupBy(r => r.Emoji).ToDictionary(g => g.Key, g => g.First().UserIds.Count);
@@ -72,6 +83,11 @@ public sealed partial class MessageView : Grid
         Opacity = op;
         if (row.Fresh) { row.Fresh = false; Motion.SlideIn(this, new System.Numerics.Vector3(0, 18, 0), 0, (float)op); }
     }
+
+    /// <summary>6.7.1: zapasowy wiersz, gdy wiadomości nie da się narysować.</summary>
+    static FrameworkElement BrokenLine() => new Grid { Padding = U.Th(16, 5, 16, 5) }.Cols("56", "*").Add(
+        U.I("", 15, Theme.Mu).With(i => i.HorizontalAlignment = HorizontalAlignment.Center).At(0, 0),
+        U.T("Nie da się pokazać tej wiadomości.", 13.5, null, Theme.Mu, wrap: true).At(0, 1));
 
     // ── separatory ──
 
@@ -558,8 +574,9 @@ public sealed partial class MessageView : Grid
                 {
                     var row = new Grid().Cols("14", "*", "auto").Add(new Ellipse { Width = 6, Height = 6, Fill = LevelBrush(it.Str("level")), VerticalAlignment = VerticalAlignment.Top, Margin = U.Th(0, 7, 0, 0) }.At(0, 0),
                         U.T(it.Str("text") ?? "", 13, null, Theme.Fg, wrap: true).At(0, 1));
-                    if (it.Str("url") is { } u && u.StartsWith("https://"))
-                        row.Add(new HyperlinkButton { Content = U.T(it.Str("cta") ?? "Pokaż", 12, U.Bold, Theme.Accent), NavigateUri = new Uri(u), Padding = U.Th(6, 0) }.At(0, 2));
+                    // 6.7.1: TryCreate zamiast new Uri — adres typu https://a:99999 rzucał wyjątek i wywracał cały kanał
+                    if (Links.Https(it.Str("url")) is { } iu)
+                        row.Add(new HyperlinkButton { Content = U.T(it.Str("cta") ?? "Pokaż", 12, U.Bold, Theme.Accent), NavigateUri = iu, Padding = U.Th(6, 0) }.At(0, 2));
                     panel.Add(row);
                 }
             }

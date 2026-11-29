@@ -135,13 +135,18 @@ public class E2eeProtocolTests
         public readonly HashSet<long> Room = [];
         public readonly Dictionary<long, E2eeCall> Calls = [];
         public readonly Dictionary<long, List<E2eeDeviceInfo>> Devices = [];
+        /// <summary>Każda wysłana ramka (także do osób spoza pokoju, których serwer-atrapa nie doręcza).</summary>
+        public readonly List<(long From, long To, string Kind)> Log = [];
+        /// <summary>Kolejka doręczania do każdej osoby (po kolei, jak jedno połączenie z serwerem).</summary>
+        public readonly Dictionary<long, Task> Queue = [];
         public int Sent;
 
-        public E2eeCall Join(long uid, bool group, long call = 500, int switchMs = 150)
+        /// <summary><paramref name="inRoom"/> false = urządzenie już ma rozmowę, ale voice_state z tą osobą jeszcze nie doszło.</summary>
+        public E2eeCall Join(long uid, bool group, long call = 500, int switchMs = 150, bool inRoom = true)
         {
             var key = E2eeCrypto.NewKey();
             var dev = new E2eeDevice(E2eeCrypto.NewDeviceId(), key);
-            lock (Lock) { Devices[uid] = [new E2eeDeviceInfo { Dev = dev.Dev, Pub = dev.Pub, At = Environment.TickCount64 }]; Room.Add(uid); }
+            lock (Lock) { Devices[uid] = [new E2eeDeviceInfo { Dev = dev.Dev, Pub = dev.Pub, At = Environment.TickCount64 }]; if (inRoom) Room.Add(uid); }
             var c = new E2eeCall(call, uid, group, dev, new Net(this, uid), () => { lock (Lock) return Room.ToList(); })
             {
                 ReqAfter = TimeSpan.FromMilliseconds(250), SwitchAfter = TimeSpan.FromMilliseconds(switchMs), WaitingFor = TimeSpan.FromMilliseconds(400),
@@ -151,6 +156,18 @@ public class E2eeProtocolTests
         }
 
         public void Leave(long uid) { lock (Lock) { Room.Remove(uid); Calls.Remove(uid, out var c); c?.Dispose(); } }
+
+        /// <summary>Kolejne urządzenie osoby zarejestrowane na serwerze (bez wchodzenia do rozmowy).</summary>
+        public E2eeDevice NewDevice(long uid)
+        {
+            var dev = new E2eeDevice(E2eeCrypto.NewDeviceId(), E2eeCrypto.NewKey());
+            lock (Lock)
+            {
+                if (!Devices.TryGetValue(uid, out var list)) Devices[uid] = list = [];
+                list.Add(new E2eeDeviceInfo { Dev = dev.Dev, Pub = dev.Pub, At = Environment.TickCount64 });
+            }
+            return dev;
+        }
 
         public async Task RoomChanged() { List<E2eeCall> all; lock (Lock) all = [.. Calls.Values]; foreach (var c in all) await c.OnRoomChanged(); }
 
@@ -162,7 +179,7 @@ public class E2eeProtocolTests
                 Assert.Equal("e2ee_send", f.GetProperty("t").GetString());
                 var to = f.GetProperty("to").GetInt64();
                 E2eeCall? target;
-                lock (h.Lock) { h.Sent++; h.Calls.TryGetValue(to, out target); if (!h.Room.Contains(to)) target = null; }
+                lock (h.Lock) { h.Sent++; h.Log.Add((me, to, f.GetProperty("kind").GetString()!)); h.Calls.TryGetValue(to, out target); if (!h.Room.Contains(to)) target = null; }
                 if (target is null) return Task.CompletedTask;
                 var msg = JsonSerializer.SerializeToElement(new
                 {
@@ -170,7 +187,8 @@ public class E2eeProtocolTests
                     dev = f.TryGetProperty("dev", out var d) ? d.GetString() : null, kind = f.GetProperty("kind").GetString(),
                     box = f.TryGetProperty("box", out var b) ? b : default(JsonElement?),
                 });
-                _ = Task.Run(async () => { await Task.Delay(5); await target.OnMessage(msg); });
+                // jak WebSocket serwera: do jednej osoby ramki dochodzą w kolejności wysłania (wcześniej dwa klucze naraz potrafiły się zamienić)
+                lock (h.Lock) h.Queue[to] = h.Queue.GetValueOrDefault(to, Task.CompletedTask).ContinueWith(async _ => { await Task.Delay(5); await target.OnMessage(msg); }, TaskScheduler.Default).Unwrap();
                 return Task.CompletedTask;
             }
 
@@ -186,6 +204,95 @@ public class E2eeProtocolTests
         var end = Environment.TickCount64 + ms;
         while (Environment.TickCount64 < end) { if (ok()) return true; await Task.Delay(20); }
         return ok();
+    }
+
+    /// <summary>Ramka e2ee_msg „hi”/„req” od osoby z danego urządzenia.</summary>
+    static JsonElement Frame(long from, string fromDev, string kind) =>
+        JsonSerializer.SerializeToElement(new { t = "e2ee_msg", call = 500, from, fromDev, dev = (string?)null, kind });
+
+    /// <summary>Ramka „key” z kluczem rozmowy w pudełku od urządzenia <paramref name="sender"/> osoby <paramref name="from"/> dla <paramref name="to"/>.</summary>
+    static JsonElement SealedKey(E2eeDevice sender, long from, E2eeCall to, string key, int index)
+    {
+        var box = E2eeCrypto.Seal(sender.Key, to.Device.Pub, E2eeCrypto.Info(to.CallId, from, sender.Dev, to.MyUid, to.Device.Dev), E2eeCrypto.KeyPayload(key, index));
+        return JsonSerializer.SerializeToElement(new { t = "e2ee_msg", call = to.CallId, from, fromDev = sender.Dev, dev = to.Device.Dev, kind = "key", box = new { iv = box.Iv, ct = box.Ct } });
+    }
+
+    [Fact]
+    public async Task OsobaSpozaRozmowyNieDostajeINieDajeKlucza()
+    {
+        // 6.7.1: Jan (9) jest w grupie, ale nie wszedł do rozmowy (nie ma go w voice_state) — prosi o klucz i podsuwa własny
+        var h = new Hub();
+        var a = h.Join(1, group: true);
+        await a.Start([]);
+        var key = a.Key;
+        var jan = h.NewDevice(9);
+        await a.OnMessage(Frame(9, jan.Dev, "hi"));
+        await a.OnMessage(Frame(9, jan.Dev, "req"));
+        await a.OnMessage(Frame(9, jan.Dev, "req")); // od drugiej prośby odpowiada każdy, kto ma klucz — ale nie osobie spoza pokoju
+        lock (h.Lock) Assert.DoesNotContain(h.Log, x => x.From == 1 && x.To == 9);
+
+        // B czeka na klucz; Jan wysyła mu nowszy (nr 1) — poprawne pudełko, ale B go nie bierze
+        var b = h.Join(2, group: true);
+        var fakeKey = E2eeCrypto.NewCallKey();
+        var fake = SealedKey(jan, 9, b, fakeKey, 1);
+        var info = E2eeCrypto.Info(500, 9, jan.Dev, 2, b.Device.Dev);
+        Assert.Equal((fakeKey, 1), E2eeCrypto.ParseKeyPayload(E2eeCrypto.Open(b.Device.Key, jan.Pub, info, new E2eeBox(fake.GetProperty("box").GetProperty("iv").GetString()!, fake.GetProperty("box").GetProperty("ct").GetString()!))));
+        await b.OnMessage(fake);
+        Assert.Null(b.Key);
+
+        // B wchodzi zwykłą drogą: klucz od lidera A, a ramka Jana dalej czeka (Jana nadal nie ma w pokoju)
+        await h.RoomChanged();
+        await b.Start([1]);
+        Assert.True(await Until(() => b.Key == key), "B dostaje klucz od A");
+        await b.OnMessage(fake);
+        await h.RoomChanged();
+        Assert.Equal(key, b.Key);
+        Assert.Null(b.Pending);
+        Assert.Equal(await a.SafetyCode(), await b.SafetyCode());
+    }
+
+    [Fact]
+    public async Task HiPrzedVoiceStateCzekaNaNiego()
+    {
+        // 6.7.1: „hi” od osoby, której voice_state jeszcze nie doszło, czeka — klucz idzie dopiero, gdy widać ją w pokoju
+        var h = new Hub();
+        var a = h.Join(1, group: false);
+        await a.Start([]);
+        var b = h.Join(2, group: false, inRoom: false);
+        await b.Start([1]);
+        await Task.Delay(100);
+        lock (h.Lock) Assert.DoesNotContain(h.Log, x => x.From == 1 && x.To == 2 && x.Kind == "key");
+        Assert.Null(b.Key);
+        lock (h.Lock) h.Room.Add(2);
+        await h.RoomChanged(); // voice_state z osobą 2
+        Assert.True(await Until(() => b.Key == a.Key), "po voice_state A odsyła klucz");
+        Assert.Equal(await a.SafetyCode(), await b.SafetyCode());
+    }
+
+    [Fact]
+    public async Task KluczTylkoOdLideraAlboUrzadzeniaZKoduBezpieczenstwa()
+    {
+        var h = new Hub();
+        var a = h.Join(1, group: true);
+        await a.Start([]);
+        var b = h.Join(2, group: true);
+        await h.RoomChanged();
+        await b.Start([1]);
+        Assert.True(await Until(() => b.Key == a.Key));
+        var c = h.Join(3, group: true);
+        await h.RoomChanged();
+        await c.Start([1, 2]);
+        Assert.True(await Until(() => c.Key == a.Key && b.PeerDevice(3) == c.Device.Dev), "C w rozmowie, B zna jego urządzenie");
+        // C (nie lider — liderem jest A) podsuwa B nowy klucz z drugiego swojego urządzenia, którego kod bezpieczeństwa nie pokazuje
+        var other = h.NewDevice(3);
+        var k = E2eeCrypto.NewCallKey();
+        await b.OnMessage(SealedKey(other, 3, b, k, 1));
+        Assert.Null(b.Pending);
+        Assert.Equal(a.Key, b.Key);
+        Assert.Equal(c.Device.Dev, b.PeerDevice(3));
+        // ten sam klucz z urządzenia, które pokazuje kod bezpieczeństwa — przyjęty (uczestnik rozmowy, widać go w kodzie)
+        await b.OnMessage(SealedKey(c.Device, 3, b, k, 1));
+        Assert.Equal(new E2eeKey(k, 1), b.Pending ?? b.Key);
     }
 
     [Fact]
@@ -252,6 +359,7 @@ public class E2eeProtocolTests
         await d.Start([1, 2]);
         Assert.True(await Until(() => d.Key == old && d.Pending is { Index: 1 }, 1500), "nowa osoba: obecny klucz + ten na zapas");
         Assert.True(await Until(() => b.Key is { Index: 1 } && b.Pending is null && a.Key == b.Key, 3000), "po 1,5 s wszyscy szyfrują nowym");
+        Assert.True(await Until(() => { lock (switched) return switched.Count > 0; }, 1000)); // SwitchTo idzie chwilę po zmianie Key
         lock (switched) Assert.Single(switched);
         Assert.True(await Until(() => d.Key == a.Key, 3000));
     }

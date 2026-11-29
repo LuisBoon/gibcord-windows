@@ -57,7 +57,8 @@ public static class Toasts
         catch (Exception ex) { App.Log("Powiadomienia niedostępne: " + ex.Message); }
     }
 
-    public static void Show(string title, string body, long channelId, string group, bool canReply = false, long account = 0)
+    /// <summary><paramref name="body"/> null = sam tytuł (6.7.1: w trakcie transmisji ekranu bez treści wiadomości).</summary>
+    public static void Show(string title, string? body, long channelId, string group, bool canReply = false, long account = 0)
     {
         if (!_ok) return;
         try
@@ -65,8 +66,8 @@ public static class Toasts
             var b = new AppNotificationBuilder()
                 .AddArgument("c", channelId.ToString())
                 .AddArgument("acc", account.ToString())
-                .AddText(title)
-                .AddText(string.IsNullOrWhiteSpace(body) ? "Nowa wiadomość" : body);
+                .AddText(title);
+            if (body is not null) b.AddText(string.IsNullOrWhiteSpace(body) ? "Nowa wiadomość" : body);
             if (canReply && channelId != 0)
             {
                 // odpowiedź prosto z dymka (jak w komunikatorach na telefonie)

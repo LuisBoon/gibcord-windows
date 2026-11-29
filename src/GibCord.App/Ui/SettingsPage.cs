@@ -702,7 +702,7 @@ public sealed partial class SettingsPage : Grid
             spotify.Add(U.T("Połącz konto Spotify, żeby muzyka była widoczna też wtedy, gdy słuchasz na telefonie albo w przeglądarce.", 12.5, null, Theme.Mu, wrap: true));
             spotify.Add(U.Ghost("Połącz ze Spotify", async () =>
             {
-                try { var r = await Api.GetJson("spotify/connect"); if (r.Str("url") is { } url) { _ = Launcher.LaunchUriAsync(new Uri(url)); Ok("Dokończ w przeglądarce — potem wróć tutaj"); } }
+                try { var r = await Api.GetJson("spotify/connect"); if (Links.Https(r.Str("url")) is { } url) { _ = Launcher.LaunchUriAsync(url); Ok("Dokończ w przeglądarce — potem wróć tutaj"); } } // 6.7.1: tylko https
                 catch (Exception ex) { Err(ex); }
             }, 32).With(b => b.HorizontalAlignment = HorizontalAlignment.Left));
         }

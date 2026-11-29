@@ -151,7 +151,7 @@ public sealed partial class ServerSettingsPage
         var copy = U.Ghost("Kopiuj", () => { Sidebar.Copy(code.Command); _sh.Info("Komenda skopiowana — wklej ją na kanale Discorda"); }, 30);
         steps.Add(U.Box(U.V(12,
             U.T($"Łączenie #{ch.Name}", 14, U.Bold),
-            Step(1, "Dodaj bota GibCorda na swój serwer Discord", code.InviteUrl is { } inv && Uri.TryCreate(inv, UriKind.Absolute, out var iu)
+            Step(1, "Dodaj bota GibCorda na swój serwer Discord", Links.Https(code.InviteUrl) is { } iu // 6.7.1: tylko https
                 ? U.Ghost("Dodaj bota na Discorda", () => _ = Windows.System.Launcher.LaunchUriAsync(iu), 32).With(b => b.HorizontalAlignment = HorizontalAlignment.Left)
                 : U.T("Link do dodania bota da właściciel GibCorda.", 12, null, Theme.Mu2, wrap: true)),
             Step(2, "Na wybranym kanale Discorda wpisz:", U.HG(8, U.Box(cmd, U.B("#33000000"), 8, U.Th(10, 6)), copy),

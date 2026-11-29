@@ -19,6 +19,9 @@ static partial class Links
 
     public static bool IsOwn(Uri u) => (u.Scheme is "https" or "http") && (Hosts.Contains(u.Host) || App.Window?.Client?.Api.BaseUri.Host == u.Host);
 
+    /// <summary>6.7.1: adres z serwera do otwarcia w przeglądarce — tylko poprawny https (null zamiast wyjątku przy np. https://a:99999).</summary>
+    public static Uri? Https(string? s) => !string.IsNullOrWhiteSpace(s) && Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? u : null;
+
     [GeneratedRegex(@"https?://[^\s<>]+")]
     private static partial Regex UrlRe();
     [GeneratedRegex(@"^/i/([A-Za-z0-9]{4,32})/?$")]

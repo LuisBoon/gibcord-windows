@@ -183,7 +183,7 @@ public sealed class AdminSystem : StackPanel
                 foreach (var f in new[] { 0, .5, 1 })
                 {
                     var t = t0 + (t1 - t0) * f;
-                    var dt = DateTimeOffset.FromUnixTimeMilliseconds((long)t).ToLocalTime();
+                    var dt = Format.Local((long)t); // 6.7.1: zakres dat pilnuje Format.Local
                     var lab = U.T(_range is "1h" or "24h" ? dt.ToString("HH:mm") : dt.ToString("ddd d", Pl) + (_range == "7d" ? dt.ToString(" HH:mm") : ""), 10.5, null, Theme.Mu2);
                     lab.Measure(new Size(200, 30));
                     Canvas.SetLeft(lab, Math.Clamp(X(t) - lab.DesiredSize.Width * f, L, Math.Max(L, W - R - lab.DesiredSize.Width)));

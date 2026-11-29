@@ -140,6 +140,25 @@ public class FormatTests
     }
 
     [Fact]
+    public void DataSpozaZakresuNieRzucaWyjatku()
+    {
+        // 6.7.1: wydarzenie z datą 9e15 (albo long.MaxValue) z serwera — skrajny dzień zamiast ArgumentOutOfRangeException
+        foreach (var ms in new[] { 9_000_000_000_000_000L, long.MaxValue, 253_402_300_799_999L })
+        {
+            Assert.Equal(9999, Format.Local(ms).Year);
+            Assert.EndsWith("9999", Format.Day(ms));
+            Assert.Matches(@"^\d\d\.\d\d\.9999 \d\d:\d\d$", Format.When(ms));
+            Assert.True(Format.SameDay(ms, ms));
+            Assert.Equal(9999, Format.Local(ms).AddHours(2).Year); // formularz wydarzenia dodaje 2 h do startu
+        }
+        foreach (var ms in new[] { long.MinValue, -9_000_000_000_000_000L })
+        {
+            Assert.Equal(1, Format.Local(ms).Year);
+            Assert.NotEmpty(Format.When(ms));
+        }
+    }
+
+    [Fact]
     public void Rozmiar()
     {
         Assert.Equal("512 B", Format.Size(512));

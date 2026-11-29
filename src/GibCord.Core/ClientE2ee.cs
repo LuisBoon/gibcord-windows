@@ -91,6 +91,8 @@ public sealed partial class GibCordClient
             return;
         }
         if (VoiceChannelId != cid || _e2eeMedia?.ChannelId != cid) return;
+        // 6.7.1: kto jest w pokoju teraz (voice_state w trakcie rejestracji urządzenia nie trafiało do _e2eeRoom) — ramki e2ee tylko od tych osób
+        _e2eeRoom = (Store.Voice.GetValueOrDefault(cid) ?? []).Select(v => v.UserId).ToList();
         var call = new E2eeCall(cid, Store.Me.Id, Store.DmById(cid)?.IsGroup == true, dev, new E2eeNet(this), () => _e2eeRoom);
         call.KeyReady += (k, now) => _ui(() => OnE2eeKey(call, k, now));
         call.SwitchTo += k => _ui(() => { if (_e2ee == call) Voice.UseE2eeKey(k); });

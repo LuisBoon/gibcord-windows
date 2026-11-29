@@ -27,6 +27,9 @@ public enum E2eeStatus { Off, Waiting, Active, Failed }
 /// • kto po 4 s nie ma klucza, wysyła „req” (odpowiada lider; od drugiej prośby — każdy, kto ma klucz);
 /// • po wyjściu osoby z rozmowy grupowej lider losuje nowy klucz (indeks+1), rozsyła go, po 1,5 s sam przełącza szyfrowanie.
 /// Dodatkowo (bezpiecznik): gdy wszyscy w pokoju czekają na klucz, losuje go osoba z najmniejszym uid.
+/// 6.7.1: „hi”, „req” i „key” tylko od osób w pokoju (członek grupy spoza rozmowy nie dostanie klucza i nie może go dać);
+/// ramka od kogoś, kogo voice_state jeszcze nie doszło, czeka na nie. Klucz tylko od lidera albo od uczestnika z urządzeniem,
+/// które pokazuje kod bezpieczeństwa (<see cref="MayGiveKey"/>).
 /// Klasa nie zna LiveKit ani WebSocketu — dostaje ramki i oddaje klucz przez <see cref="KeyReady"/> (testy na Linuksie).
 /// </summary>
 public sealed class E2eeCall : IDisposable
@@ -38,6 +41,7 @@ public sealed class E2eeCall : IDisposable
     readonly Dictionary<long, List<E2eeDeviceInfo>> _devices = [];   // klucze publiczne (z serwera)
     readonly Dictionary<long, long> _waitingSince = [];              // kto prosił o klucz i (z tego, co wiem) jeszcze go nie ma
     readonly Dictionary<long, int> _asks = [];                       // ile razy prosił
+    readonly List<(long At, JsonElement D)> _early = [];             // 6.7.1: ramki od osób, których (jeszcze) nie ma w pokoju
     HashSet<long> _lastRoom = [];
     Timer? _reqTimer, _switchTimer;
     int _reqTries;
@@ -61,6 +65,8 @@ public sealed class E2eeCall : IDisposable
     public TimeSpan SwitchAfter { get; init; } = TimeSpan.FromSeconds(1.5);
     public TimeSpan WaitingFor { get; init; } = TimeSpan.FromSeconds(6);
     public int MaxReqTries { get; init; } = 6;
+    /// <summary>6.7.1: jak długo ramka od osoby spoza pokoju czeka na voice_state z nią.</summary>
+    public TimeSpan EarlyFor { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>Jest klucz (pierwszy albo nowy po wymianie). <c>switchNow</c>: od razu szyfruj nim (false = tylko do odszyfrowania, przełączenie przyjdzie przez <see cref="SwitchTo"/>).</summary>
     public event Action<E2eeKey, bool>? KeyReady;
@@ -167,53 +173,68 @@ public sealed class E2eeCall : IDisposable
     public async Task OnMessage(JsonElement d)
     {
         await _gate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (_disposed || d.Long("call") != CallId || d.Long("from") is not long from || from == MyUid) return;
-            var fromDev = d.Str("fromDev") ?? "";
-            if (fromDev.Length != 16) return;
-            if (d.Str("dev") is { Length: > 0 } toDev && toDev != Device.Dev) return; // do innego mojego urządzenia
-            var kind = d.Str("kind");
-            Note($"od {from}:{fromDev}: {kind}{(d.Str("dev") is { Length: > 0 } ? " (do mnie)" : "")}");
-            if (kind is "hi" or "req")
-            {
-                var known = _peerDev.GetValueOrDefault(from) == fromDev;
-                _peerDev[from] = fromDev;
-                _lastRoom.Add(from); // jest w pokoju (voice_state mogło jeszcze nie dojść)
-                // „hi” zaadresowane do mnie = odpowiedź „jestem, to moje urządzenie” (osoba ma klucz) — nie prośba
-                var direct = kind == "hi" && d.Str("dev") is { Length: > 0 };
-                if (!direct) _waitingSince[from] = NowMs;
-                var asks = _asks[from] = kind == "req" ? _asks.GetValueOrDefault(from) + 1 : 0;
-                if (Key is not null && (IAmLeader() || asks >= 2)) { if (!direct || !known) await SendKeyTo(from, fromDev).ConfigureAwait(false); }
-                else if (kind == "hi" && !direct && !known)
-                    // nie jestem liderem: odpowiadam „hi” na urządzenie nadawcy — każdy zna urządzenia wszystkich (kod bezpieczeństwa)
-                    await SendFrame(new { t = "e2ee_send", call = CallId, to = from, dev = fromDev, fromDev = Device.Dev, kind = "hi" }).ConfigureAwait(false);
-                return;
-            }
-            if (kind != "key" || d.Str("dev") != Device.Dev) return;
-            var bx = d.Prop("box");
-            if (bx.Str("iv") is not { } iv || bx.Str("ct") is not { } ct) return;
-            var pub = await PubOf(from, fromDev).ConfigureAwait(false);
-            if (pub is null) { Note($"brak klucza publicznego {from}:{fromDev}"); return; }
-            (string Key, int Index)? got;
-            try { got = E2eeCrypto.ParseKeyPayload(E2eeCrypto.Open(Device.Key, pub, E2eeCrypto.Info(CallId, from, fromDev, MyUid, Device.Dev), new E2eeBox(iv, ct))); }
-            catch (Exception ex) { Note($"nie otwiera się pudełko od {from}: {ex.Message}"); return; }
-            if (got is not { } k || k.Index >= E2eeKey.Cycle) return; // numery 0–15 (jak strona)
-            _peerDev[from] = fromDev;
-            _waitingSince.Remove(from);
-            _asks.Remove(from);
-            var nk = new E2eeKey(k.Key, k.Index);
-            if (Key is null) { SetKey(nk, from, switchNow: true); return; }
-            if (nk == Key || nk == Pending) return;
-            // jak na stronie: trwa wymiana i przyszedł klucz o tym samym numerze — wygrywa ten od mniejszego uid
-            if (Pending is { } pend && nk.Index == pend.Index) { if (from < _pendingSource) StartPending(nk, from); return; }
-            // spór o obecny numer — wygrywa klucz od mniejszego uid (od razu)
-            if (nk.Index == Key.Index) { if (from < KeySource) SetKey(nk, from, switchNow: true); return; }
-            // nowszy klucz (wymiana po wyjściu kogoś z grupy): do pierścienia od razu, szyfrowanie nim po 1,5 s — jak lider i strona
-            if (E2eeKey.Newer(nk.Index, (Pending ?? Key).Index)) StartPending(nk, from);
-        }
+        try { await Handle(d).ConfigureAwait(false); }
         catch (Exception ex) { Note("wiadomość: " + ex.Message); }
         finally { _gate.Release(); }
+    }
+
+    /// <summary>Obsługa ramki (pod <see cref="_gate"/>) — z serwera albo odłożona do nadejścia voice_state.</summary>
+    async Task Handle(JsonElement d)
+    {
+        if (_disposed || d.Long("call") != CallId || d.Long("from") is not long from || from == MyUid) return;
+        var fromDev = d.Str("fromDev") ?? "";
+        if (fromDev.Length != 16) return;
+        if (d.Str("dev") is { Length: > 0 } toDev && toDev != Device.Dev) return; // do innego mojego urządzenia
+        var kind = d.Str("kind");
+        if (kind is not ("hi" or "req") && !(kind == "key" && d.Str("dev") == Device.Dev)) return;
+        if (!Others().Contains(from))
+        {
+            // 6.7.1: tylko osoby w pokoju — członek grupy spoza rozmowy nie dostanie klucza i nie może go dać
+            // (kod bezpieczeństwa liczy się z osób w pokoju). Ramka od kogoś, kogo voice_state jeszcze nie doszło, czeka na nie.
+            var t = NowMs;
+            _early.RemoveAll(x => t - x.At > EarlyFor.TotalMilliseconds);
+            if (_early.Count < 50) _early.Add((t, d.Clone()));
+            Note($"od {from}:{fromDev}: {kind} — tej osoby nie ma w pokoju, czeka na voice_state");
+            return;
+        }
+        Note($"od {from}:{fromDev}: {kind}{(d.Str("dev") is { Length: > 0 } ? " (do mnie)" : "")}");
+        if (kind is "hi" or "req")
+        {
+            var known = _peerDev.GetValueOrDefault(from) == fromDev;
+            _peerDev[from] = fromDev;
+            _lastRoom.Add(from); // jest w pokoju (OnRoomChanged mogło jeszcze nie przejść)
+            // „hi” zaadresowane do mnie = odpowiedź „jestem, to moje urządzenie” (osoba ma klucz) — nie prośba
+            var direct = kind == "hi" && d.Str("dev") is { Length: > 0 };
+            if (!direct) _waitingSince[from] = NowMs;
+            var asks = _asks[from] = kind == "req" ? _asks.GetValueOrDefault(from) + 1 : 0;
+            if (Key is not null && (IAmLeader() || asks >= 2)) { if (!direct || !known) await SendKeyTo(from, fromDev).ConfigureAwait(false); }
+            else if (kind == "hi" && !direct && !known)
+                // nie jestem liderem: odpowiadam „hi” na urządzenie nadawcy — każdy zna urządzenia wszystkich (kod bezpieczeństwa)
+                await SendFrame(new { t = "e2ee_send", call = CallId, to = from, dev = fromDev, fromDev = Device.Dev, kind = "hi" }).ConfigureAwait(false);
+            return;
+        }
+        if (kind != "key" || d.Str("dev") != Device.Dev) return;
+        var bx = d.Prop("box");
+        if (bx.Str("iv") is not { } iv || bx.Str("ct") is not { } ct) return;
+        var pub = await PubOf(from, fromDev).ConfigureAwait(false);
+        if (pub is null) { Note($"brak klucza publicznego {from}:{fromDev}"); return; }
+        if (!MayGiveKey(from, fromDev)) { Note($"klucz od {from}:{fromDev} odrzucony — to nie lider, a tego urządzenia nie ma w kodzie bezpieczeństwa"); return; }
+        (string Key, int Index)? got;
+        try { got = E2eeCrypto.ParseKeyPayload(E2eeCrypto.Open(Device.Key, pub, E2eeCrypto.Info(CallId, from, fromDev, MyUid, Device.Dev), new E2eeBox(iv, ct))); }
+        catch (Exception ex) { Note($"nie otwiera się pudełko od {from}: {ex.Message}"); return; }
+        if (got is not { } k || k.Index >= E2eeKey.Cycle) return; // numery 0–15 (jak strona)
+        _peerDev[from] = fromDev;
+        _waitingSince.Remove(from);
+        _asks.Remove(from);
+        var nk = new E2eeKey(k.Key, k.Index);
+        if (Key is null) { SetKey(nk, from, switchNow: true); return; }
+        if (nk == Key || nk == Pending) return;
+        // jak na stronie: trwa wymiana i przyszedł klucz o tym samym numerze — wygrywa ten od mniejszego uid
+        if (Pending is { } pend && nk.Index == pend.Index) { if (from < _pendingSource) StartPending(nk, from); return; }
+        // spór o obecny numer — wygrywa klucz od mniejszego uid (od razu)
+        if (nk.Index == Key.Index) { if (from < KeySource) SetKey(nk, from, switchNow: true); return; }
+        // nowszy klucz (wymiana po wyjściu kogoś z grupy): do pierścienia od razu, szyfrowanie nim po 1,5 s — jak lider i strona
+        if (E2eeKey.Newer(nk.Index, (Pending ?? Key).Index)) StartPending(nk, from);
     }
 
     /// <summary>Zmiana osób w pokoju (voice_state). W grupie: ktoś wyszedł → lider wymienia klucz.</summary>
@@ -227,6 +248,7 @@ public sealed class E2eeCall : IDisposable
             var left = _lastRoom.Where(u => !now.Contains(u)).ToList();
             _lastRoom = now;
             foreach (var u in left) { _waitingSince.Remove(u); _asks.Remove(u); _peerDev.Remove(u); }
+            await Replay(now).ConfigureAwait(false);
             if (Key is null && now.Count == 0 && left.Count > 0)
             {
                 Note("wszyscy wyszli — własny klucz");
@@ -242,6 +264,41 @@ public sealed class E2eeCall : IDisposable
         }
         catch (Exception ex) { Note("wymiana: " + ex.Message); }
         finally { _gate.Release(); }
+    }
+
+    /// <summary>6.7.1: ramki odłożone, bo nadawcy nie było jeszcze w pokoju — gdy już jest, obsługa jak zwykle; stare (ponad <see cref="EarlyFor"/>) przepadają.</summary>
+    async Task Replay(HashSet<long> room)
+    {
+        if (_early.Count == 0) return;
+        var t = NowMs;
+        var ready = new List<JsonElement>();
+        var keep = new List<(long At, JsonElement D)>();
+        foreach (var x in _early)
+        {
+            if (t - x.At > EarlyFor.TotalMilliseconds) continue;
+            if (x.D.Long("from") is long f && room.Contains(f)) ready.Add(x.D); else keep.Add(x);
+        }
+        _early.Clear();
+        _early.AddRange(keep);
+        foreach (var d in ready)
+            try { await Handle(d).ConfigureAwait(false); }
+            catch (Exception ex) { Note("odłożona wiadomość: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// 6.7.1: od kogo przyjmuję klucz — tylko od osoby w pokoju, która jest liderem (najmniejsze uid wśród osób w pokoju z kluczem;
+    /// ja też się liczę, jeśli mam klucz) albo której urządzenie jest tym, które pokazuje kod bezpieczeństwa (<see cref="SafetyCode"/>).
+    /// </summary>
+    bool MayGiveKey(long from, string fromDev)
+    {
+        var others = Others();
+        if (!others.Contains(from)) return false;
+        var inCode = _peerDev.TryGetValue(from, out var pd) ? pd : _devices.GetValueOrDefault(from)?.OrderByDescending(x => x.At).FirstOrDefault()?.Dev;
+        if (inCode == fromDev) return true;
+        var now = NowMs;
+        bool Keyed(long u) => !(_waitingSince.TryGetValue(u, out var t) && now - t < WaitingFor.TotalMilliseconds);
+        if (!Keyed(from) || (Key is not null && MyUid < from)) return false;
+        return others.Where(Keyed).All(u => u >= from);
     }
 
     /// <summary>Lider = najmniejsze uid wśród osób w pokoju, które (z tego, co wiem) mają klucz.</summary>

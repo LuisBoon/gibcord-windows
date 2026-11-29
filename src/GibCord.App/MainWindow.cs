@@ -456,10 +456,23 @@ public sealed class MainWindow : Window
         Tones.Play("msg");
         if (!App.Prefs.Notifications) return;
         var s = Client.Store;
-        Toasts.Show(s.NotificationTitle(m), s.PlainText(m), m.Key, "c" + m.Key, canReply: s.Can(m.ChannelId, Perm.SendMessages));
-        _overlay?.Notify(s.NotificationTitle(m), s.PlainText(m)); // w grze pełnoekranowej dymek Windows się nie pokaże
+        if (ScreenOnAir)
+        {
+            // 6.7.1: widzowie transmisji (albo klip całego ekranu) nie mogą zobaczyć cudzych wiadomości — tylko kto napisał
+            var who = s.NameOf(m.AuthorId, s.ServerOfChannel(m.ChannelId));
+            Toasts.Show($"Nowa wiadomość od {who}", null, m.Key, "c" + m.Key, canReply: s.Can(m.ChannelId, Perm.SendMessages));
+            _overlay?.Notify("GibCord", $"Nowa wiadomość od {who}");
+        }
+        else
+        {
+            Toasts.Show(s.NotificationTitle(m), s.PlainText(m), m.Key, "c" + m.Key, canReply: s.Can(m.ChannelId, Perm.SendMessages));
+            _overlay?.Notify(s.NotificationTitle(m), s.PlainText(m)); // w grze pełnoekranowej dymek Windows się nie pokaże
+        }
         if (Native.GetForegroundWindow() != Hwnd) Native.Flash(Hwnd);
     }
+
+    /// <summary>6.7.1: trwa transmisja ekranu albo nagrywanie klipów z całego ekranu — dymki bez treści wiadomości.</summary>
+    bool ScreenOnAir => Client.Voice.ScreenSharing || Screen?.Active == true || _clips?.RecordingScreen == true;
 
     /// <summary>Powiadomienie z konta w tle — z nazwą konta, kliknięcie przełącza konto.</summary>
     void OnBackgroundNotify(long acc, string title, string body, long key)
@@ -467,7 +480,9 @@ public sealed class MainWindow : Window
         if (!App.Prefs.Notifications) return;
         var a = Accounts.List.FirstOrDefault(x => x.Id == acc);
         Tones.Play("msg");
-        Toasts.Show($"{title} · konto {a?.Username ?? "inne"}", body, key, $"a{acc}c{key}", account: acc);
+        if (ScreenOnAir) // 6.7.1: w trakcie transmisji ekranu bez nadawcy i treści (tytuł z konta w tle ma też nazwę kanału)
+            Toasts.Show(a?.Username is { } un ? $"Nowa wiadomość na koncie {un}" : "Nowa wiadomość na innym koncie", null, key, $"a{acc}c{key}", account: acc);
+        else Toasts.Show($"{title} · konto {a?.Username ?? "inne"}", body, key, $"a{acc}c{key}", account: acc);
     }
 
     // ───────────────────────── kilka kont ─────────────────────────

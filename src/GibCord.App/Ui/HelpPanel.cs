@@ -189,7 +189,7 @@ public sealed class HelpPanel : Grid, IDisposable
     Border Ticket(SupportTicket t)
     {
         var (label, color) = StatusLabels.TryGetValue(t.Status, out var v) ? v : (t.Status, Theme.Mu);
-        var when = DateTimeOffset.FromUnixTimeMilliseconds(t.CreatedAt).ToLocalTime().ToString("d MMM, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("pl-PL"));
+        var when = Format.Local(t.CreatedAt).ToString("d MMM, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("pl-PL"));
         var box = U.V(6,
             U.H(8, U.Box(U.T(label, 11.5, U.Semi, color), U.W(.07), 8, U.Th(8, 2)), U.T(when, 11.5, null, Theme.Mu2).With(x => x.VerticalAlignment = VerticalAlignment.Center)),
             U.T(t.Text.Length > 160 ? t.Text[..160] + "…" : t.Text, 13, null, Theme.Fg, wrap: true));

@@ -20,6 +20,8 @@ public sealed class ClipCtl : IDisposable
     long _failedAt;
 
     public ClipRecorder? Recorder => _rec;
+    /// <summary>6.7.1: klipy nagrywają teraz cały ekran (nie samo okno gry) — dymki wiadomości bez treści.</summary>
+    public bool RecordingScreen => _key == "screen" && _rec?.Running == true;
     public event Action? Changed;
 
     public ClipCtl(MainWindow w, GibCordClient c, Presence p)
