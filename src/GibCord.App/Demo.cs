@@ -140,6 +140,17 @@ public static class Demo
                 sh.StartCall(DmOla);
                 break;
             // ── 6.8 ──
+            case "kanale2ee": // szyfrowany kanał głosowy: kłódka na liście kanałów, pasek szyfrowania w nagłówku, przycisk fali (tłumienie szumów AI)
+                if (sh.S.ChannelById(Pogaduchy) is { } ech) ech.E2ee = true;
+                sh.C.DemoE2ee = Core.E2ee.E2eeStatus.Active;
+                sh.C.Store.Voice[Pogaduchy] = [new VoiceMember { UserId = OlaId }, new VoiceMember { UserId = MajaId }];
+                sh.C.DemoSpeaker = OlaId;
+                sh.JoinVoiceChannel(Eg, Pogaduchy);
+                break;
+            case "kanalszyfr": // ustawienia kanału głosowego z przełącznikiem „Szyfrowanie od końca do końca”
+                if (sh.S.ChannelById(Pogaduchy) is { } kch) kch.E2ee = true;
+                sh.Go(Eg, Ogolne); sh.ShowServerSettings(Eg, "channels", editChannel: Pogaduchy);
+                break;
             case "glos": sh.Go(Eg, Ogolne); VoiceSettings.Show(sh); break; // ustawienia głosu: tryby tłumienia szumów
             case "setprofil": // ustawienia → Mój profil → wygląd profilu (ramka, efekt, kolory, wizytówka)
                 SettingsPage.DemoShowcase = new ShowcaseOptions

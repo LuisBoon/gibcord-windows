@@ -200,8 +200,15 @@ public sealed class Channel
     public List<PermOverride> Overrides { get; set; } = [];
     /// <summary>6.4: kanał połączony z kanałem na Discordzie (most).</summary>
     public ChannelBridge? Bridge { get; set; }
+    /// <summary>
+    /// 6.8: kanał głosowy szyfrowany od końca do końca (głos, kamera, transmisje). null — serwer jeszcze tego nie zna (sprzed 6.8).
+    /// Zmiana działa od następnej rozmowy: czy trwająca rozmowa jest szyfrowana, mówi voice_state (<see cref="Store.VoiceE2ee"/>).
+    /// </summary>
+    public bool? E2ee { get; set; }
 
     [JsonIgnore] public bool IsVoice => Type == "voice";
+    /// <summary>6.8: szyfrowany kanał głosowy (kłódka przy nazwie).</summary>
+    [JsonIgnore] public bool IsE2ee => IsVoice && E2ee == true;
     /// <summary>6.3: scena — kanał głosowy, gdzie mówią tylko osoby na scenie.</summary>
     [JsonIgnore] public bool IsStage => Type == "voice" && Kind == "stage";
     [JsonIgnore] public bool IsCardChannel => Kind is "announce" or "changelog";

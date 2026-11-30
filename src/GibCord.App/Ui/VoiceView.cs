@@ -124,7 +124,9 @@ static class VoiceUi
             }
             panel.Add(Row("Osób w rozmowie", (sh.S.Voice.GetValueOrDefault(c.VoiceChannelId)?.Count ?? 0).ToString()));
             if (c.Voice.ScreenSharing) panel.Add(Row("Nadajesz ekran", App.Prefs.StreamQuality + " · " + App.Prefs.StreamFps + " kl/s" + (sh.W.Screen?.AudioActive == true ? " · z dźwiękiem" : ""), Theme.Red));
-            panel.Add(U.T("Głos idzie przez serwer GibCorda (LiveKit), szyfrowany w drodze.", 11, null, Theme.Mu2, wrap: true));
+            panel.Add(U.T(c.CallEncrypted(c.VoiceChannelId)
+                ? "Głos idzie przez serwer GibCorda (LiveKit), szyfrowany od końca do końca — serwer go nie słyszy."
+                : "Głos idzie przez serwer GibCorda (LiveKit), szyfrowany w drodze.", 11, null, Theme.Mu2, wrap: true));
             panel.Add(U.T("Tłumienie szumów: " + VoiceOptions.NoiseName(c.Voice.NoiseActive), 11, null, Theme.Mu2, wrap: true)); // 6.8
         }
         t.Tick += (_, _) => Draw();
@@ -500,8 +502,10 @@ public sealed class VoiceView : Grid, IDisposable
         var members = s.Voice.GetValueOrDefault(_cid) ?? [];
 
         var head = new Grid().Cols("auto", "auto", "*", "auto");
+        var count = U.T(members.Count == 0 ? "nikogo tu nie ma" : $"{members.Count} {Format.Plural(members.Count, "osoba", "osoby", "osób")}", 12.5, null, Theme.Mu);
+        count.VerticalAlignment = VerticalAlignment.Center;
         head.Add(U.I(ch?.IsStage == true ? "\uE789" : G.Voice, 17, Theme.Mu).With(i => i.Margin = U.Th(0, 0, 10, 0)).At(0, 0), U.T(ch?.Name ?? "Rozmowa", 15, U.Bold).At(0, 1),
-            U.T(members.Count == 0 ? "nikogo tu nie ma" : $"{members.Count} {Format.Plural(members.Count, "osoba", "osoby", "osób")}", 12.5, null, Theme.Mu).With(t => t.Margin = U.Th(12, 0, 0, 0)).At(0, 2));
+            U.H(10, count, E2eeUi.ChannelBar(_sh, _cid)).With(p => { p.Margin = U.Th(12, 0, 0, 0); p.VerticalAlignment = VerticalAlignment.Center; }).At(0, 2)); // 6.8: szyfrowany kanał
         if (Here)
         {
             var st = U.T(VoiceUi.StateText(C), 12.5, U.Bold, VoiceUi.StateBrush(C));

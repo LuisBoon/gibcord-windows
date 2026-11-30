@@ -62,8 +62,40 @@ public sealed partial class GibCordClient
     /// <summary>„Spróbuj ponownie” przy błędzie wymiany klucza.</summary>
     public Task RetryE2ee() => _e2ee?.AskAgain() ?? Task.CompletedTask;
 
-    /// <summary>Do voice_join: rozmowa prywatna / grupa (tylko tam działa szyfrowanie).</summary>
-    bool WantsE2ee(long cid) => Store.DmById(cid) is not null;
+    /// <summary>
+    /// Do voice_join: e2ee:true — umiemy szyfrować. Rozmowa prywatna / grupa (tam tryb ustala pierwsza osoba) oraz (6.8) kanał głosowy serwera
+    /// z włączonym szyfrowaniem, kanał, na którym trwa szyfrowana rozmowa (flagę mogli już wyłączyć — działa od następnej rozmowy),
+    /// albo kanał, o który serwer upomniał się błędem e2ee_required (nieaktualna flaga u nas).
+    /// </summary>
+    internal bool WantsE2ee(long cid) => Store.DmById(cid) is not null
+        || Store.ChannelById(cid) is { IsVoice: true } ch && (ch.E2ee == true || Store.VoiceE2ee.Contains(cid) || _e2eeDemanded.Contains(cid));
+
+    /// <summary>6.8: kanały serwera, na których serwer zażądał szyfrowania (błąd e2ee_required przy voice_join bez e2ee).</summary>
+    readonly HashSet<long> _e2eeDemanded = [];
+
+    /// <summary>
+    /// Jak prowadzić wymianę klucza w pokoju: rozmowa w dwoje — bez wymiany po wyjściu; grupa i (6.8) kanał serwera — po wyjściu osoby lider
+    /// losuje nowy klucz. „hi” na start: w rozmowie prywatnej do wszystkich jej członków (jak strona), na kanale serwera tylko do osób w pokoju.
+    /// </summary>
+    internal (bool Group, IReadOnlyCollection<long>? Members) E2eeRoomKind(long cid) =>
+        Store.DmById(cid) is { } dm ? (dm.IsGroup, dm.UserIds) : (true, null);
+
+    /// <summary>6.8: kanał głosowy serwera z włączonym szyfrowaniem od końca do końca (kłódka na liście kanałów).</summary>
+    public bool ChannelE2ee(long cid) => Store.ChannelById(cid) is { IsE2ee: true };
+
+    /// <summary>6.8: czy serwer zna szyfrowane kanały (kanał głosowy ma pole e2ee) — inaczej przełącznika w ustawieniach nie pokazujemy.</summary>
+    public bool ServerKnowsChannelE2ee(long serverId) => Offline || Store.ServerById(serverId)?.Channels.Any(c => c.IsVoice && c.E2ee is not null) == true;
+
+    /// <summary>6.8: włącz / wyłącz szyfrowanie kanału głosowego (prawo „Zarządzanie kanałami”); zmiana działa od następnej rozmowy na kanale.</summary>
+    public async Task SetChannelE2ee(long cid, bool on)
+    {
+        if (Offline)
+        {
+            if (Store.ChannelById(cid) is { } ch) { ch.E2ee = on; Store.Apply(new GatewayEvent("channel_update", JsonSerializer.SerializeToElement(new { channel = ch }, Json.Options))); }
+            return;
+        }
+        await Api.PatchJson($"channels/{cid}", new { e2ee = on });
+    }
 
     /// <summary>voice_media: szyfrowany pokój — najpierw klucz, potem LiveKit; zwykły — od razu LiveKit.</summary>
     async Task OnMedia(VoiceMedia m)
@@ -93,14 +125,15 @@ public sealed partial class GibCordClient
         if (VoiceChannelId != cid || _e2eeMedia?.ChannelId != cid) return;
         // 6.7.1: kto jest w pokoju teraz (voice_state w trakcie rejestracji urządzenia nie trafiało do _e2eeRoom) — ramki e2ee tylko od tych osób
         _e2eeRoom = (Store.Voice.GetValueOrDefault(cid) ?? []).Select(v => v.UserId).ToList();
-        var call = new E2eeCall(cid, Store.Me.Id, Store.DmById(cid)?.IsGroup == true, dev, new E2eeNet(this), () => _e2eeRoom);
+        var (group, members) = E2eeRoomKind(cid); // 6.8: także kanał głosowy serwera z szyfrowaniem
+        var call = new E2eeCall(cid, Store.Me.Id, group, dev, new E2eeNet(this), () => _e2eeRoom);
         call.KeyReady += (k, now) => _ui(() => OnE2eeKey(call, k, now));
         call.SwitchTo += k => _ui(() => { if (_e2ee == call) Voice.UseE2eeKey(k); });
         call.Changed += () => _ui(() => { if (_e2ee == call) VoiceChanged?.Invoke(); });
         call.Log += s => Diag?.Invoke(s);
         _e2ee = call;
         VoiceChanged?.Invoke();
-        await call.Start(others, Store.DmById(cid)?.UserIds); // rozgłoszone „hi” do członków rozmowy (jak strona)
+        await call.Start(others, members); // rozgłoszone „hi” do członków rozmowy prywatnej (jak strona); na kanale serwera — do osób w pokoju
         var early = _e2eeEarly.ToList();
         _e2eeEarly.Clear();
         foreach (var d in early) await call.OnMessage(d);

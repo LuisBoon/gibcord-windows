@@ -6,7 +6,10 @@ using Microsoft.UI.Xaml.Media;
 
 namespace GibCord.App.Ui;
 
-/// <summary>6.4: kłódka szyfrowanej rozmowy prywatnej (pasek rozmowy, panel „w rozmowie”) i okienko z kodem bezpieczeństwa.</summary>
+/// <summary>
+/// 6.4: kłódka szyfrowanej rozmowy prywatnej (pasek rozmowy, panel „w rozmowie”) i okienko z kodem bezpieczeństwa.
+/// 6.8: to samo na szyfrowanych kanałach głosowych serwera (nagłówek kanału, kłódka na liście kanałów).
+/// </summary>
 static class E2eeUi
 {
     public const string Lock = "", Warn = "";
@@ -42,6 +45,24 @@ static class E2eeUi
         b.PointerExited += (_, _) => b.Background = Theme.Transparent;
         b.Tapped += (_, e) => { e.Handled = true; ShowInfo(sh, cid); };
         return b;
+    }
+
+    /// <summary>
+    /// 6.8: pasek szyfrowania w nagłówku kanału głosowego serwera. Trwa szyfrowana rozmowa — kłódka z napisem jak w rozmowie prywatnej
+    /// (klik: kod bezpieczeństwa); kanał ma włączone szyfrowanie, ale rozmowa jeszcze nie — kiedy zacznie działać.
+    /// </summary>
+    public static FrameworkElement? ChannelBar(Shell sh, long cid)
+    {
+        if (Badge(sh, cid) is { } b) return b;
+        if (sh.S.ChannelById(cid) is not { IsE2ee: true }) return null;
+        var running = (sh.S.Voice.GetValueOrDefault(cid)?.Count ?? 0) > 0 && !sh.C.Offline;
+        var text = running ? "Szyfrowanie zacznie działać od następnej rozmowy" : "Kanał szyfrowany od końca do końca";
+        var el = U.H(5, U.I(Lock, 12, Theme.Mu), U.T(text, 12, U.Semi, Theme.Mu));
+        el.VerticalAlignment = VerticalAlignment.Center;
+        el.Tip(running
+            ? "Szyfrowanie włączono, gdy rozmowa już trwała — zadziała, kiedy wszyscy wyjdą i ktoś zacznie nową."
+            : "Głos, kamera i transmisje są szyfrowane na urządzeniach rozmówców — serwer ich nie słyszy. Czat kanału zostaje zwykły.");
+        return el;
     }
 
     /// <summary>Sama kłódka (panel „w rozmowie” w kolumnie kanałów).</summary>

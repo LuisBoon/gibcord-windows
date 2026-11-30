@@ -66,6 +66,7 @@ public sealed partial class GibCordClient
         VoiceChannelId = channelId;
         _voiceAttempts = 0;
         _voiceJoinAt = Environment.TickCount64;
+        _e2eeDemanded.Remove(channelId); // 6.8: świeże wejście — szyfrowanie wg flagi kanału (serwer upomni się, jeśli jest nieaktualna)
         // 6.4: e2ee:true — umiemy szyfrować; pierwsza osoba w pustej rozmowie prywatnej ustala, że pokój jest szyfrowany
         await _gw.Send(new { t = "voice_join", channelId, muted = o.Muted || o.Deafened, deafened = o.Deafened, e2ee = WantsE2ee(channelId) });
         if (Fx is not null) // 6.2: efekt zostaje przy przejściu na inny kanał — chyba że tam są wyłączone
@@ -266,11 +267,22 @@ public sealed partial class GibCordClient
             case "error" when d.Str("op") == "sound_play":
                 VoiceInfo?.Invoke(d.Str("error") ?? "Nie udało się puścić dźwięku", true);
                 return;
+            case "error" when d.Str("op") == "voice_join" && d.Str("code") == "e2ee_required" && VoiceChannelId != 0 && Voice.State == VoiceState.Idle
+                              && Store.ChannelById(VoiceChannelId) is { IsVoice: true } && _gw is not null && _e2eeDemanded.Add(VoiceChannelId):
+            {
+                // 6.8: kanał serwera jest szyfrowany, a my mieliśmy starą flagę — wchodzimy jeszcze raz, tym razem z szyfrowaniem
+                var o = Voice.Options;
+                Diag?.Invoke($"e2ee: kanał {VoiceChannelId} wymaga szyfrowania — ponowne wejście");
+                _ = _gw.Send(new { t = "voice_join", channelId = VoiceChannelId, muted = o.Muted || o.Deafened, deafened = o.Deafened, e2ee = true });
+                return;
+            }
             case "error" when d.Str("op") is "voice_join" or "voice_stream" or "voice_video":
             {
                 var msg = d.Str("error") ?? "Nie udało się";
                 // 6.4: 426 — do szyfrowanej rozmowy wchodzi tylko klient, który umie szyfrować
-                if (d.Str("code") == "e2ee_required") msg = "Ta rozmowa jest szyfrowana od końca do końca, a ta wersja GibCorda nie może do niej dołączyć. Zaktualizuj GibCorda i spróbuj jeszcze raz.";
+                if (d.Str("code") == "e2ee_required") msg = Store.ChannelById(VoiceChannelId) is { IsVoice: true }
+                    ? "Ten kanał jest szyfrowany od końca do końca, a nie udało się do niego dołączyć z szyfrowaniem. Spróbuj jeszcze raz za chwilę."
+                    : "Ta rozmowa jest szyfrowana od końca do końca, a ta wersja GibCorda nie może do niej dołączyć. Zaktualizuj GibCorda i spróbuj jeszcze raz.";
                 if (d.Str("op") == "voice_join" && Voice.State == VoiceState.Idle) { VoiceChannelId = 0; DropE2ee(); VoiceChanged?.Invoke(); }
                 if (d.Str("op") == "voice_stream" && Voice.ScreenSharing) _ = Voice.StopScreenShare();
                 VoiceInfo?.Invoke(msg, true);

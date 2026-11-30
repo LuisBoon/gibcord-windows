@@ -390,9 +390,18 @@ public sealed partial class ServerSettingsPage : Grid
         foreach (var v in streamVals) stream.Items.Add("Transmisje do " + v);
         stream.SelectedIndex = Math.Max(0, Array.IndexOf(streamVals, c?.MaxStream ?? "1080p"));
         var fx = new CheckField { Content = "Efekty głosu (robot, Gibek, olbrzym, jaskinia, radio)", IsChecked = c?.FxOff != true }; // 6.2
+        // 6.8 (wariant 11A): szyfrowanie od końca do końca — tylko gdy serwer zna szyfrowane kanały (kanał głosowy ma pole e2ee)
+        var e2ee = voice && _sh.C.ServerKnowsChannelE2ee(srv.Id) ? Toggle("Szyfrowanie od końca do końca", c?.E2ee == true) : null;
         var form = U.V(8, U.T("Nazwa", 12.5, U.Semi, Theme.Mu), name, U.T("Kategoria", 12.5, U.Semi, Theme.Mu), cat, sync);
         if (!voice) form.Add(U.T("Opis", 12.5, U.Semi, Theme.Mu), topic, U.T("Tryb powolny", 12.5, U.Semi, Theme.Mu), slow, ro);
         else form.Add(limit, U.T("Jakość dźwięku", 12.5, U.Semi, Theme.Mu), bitrate, U.T("Transmisje ekranu", 12.5, U.Semi, Theme.Mu), stream, fx);
+        if (e2ee is not null)
+        {
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(e2ee, "Szyfrowanie od końca do końca");
+            form.Add(U.HLine(.1), U.H(6, U.I(E2eeUi.Lock, 13, Theme.Mu), U.T("Szyfrowanie", 12.5, U.Semi, Theme.Mu)), e2ee,
+                U.T("Głos, kamera i transmisje są szyfrowane na urządzeniach rozmówców — serwer ich nie słyszy. Czat kanału zostaje zwykły. " +
+                    "Zmiana działa od następnej rozmowy na kanale.", 12, null, Theme.Mu2, wrap: true));
+        }
         form.Width = 420;
         var d = Dialog(c is null ? (type == "stage" ? "Nowa scena (mówią tylko osoby na scenie)" : voice ? "Nowy kanał głosowy" : "Nowy kanał tekstowy") : (voice ? "🔊 " : "#") + c.Name, form, c is null ? "Utwórz" : "Zapisz");
         if (await d.ShowAsync() != ContentDialogResult.Primary || name.Text.Trim().Length == 0) return;
@@ -404,8 +413,15 @@ public sealed partial class ServerSettingsPage : Grid
         if (c is null) body["type"] = type;
         if (!voice) { body["topic"] = topic.Text.Trim(); body["slowmode"] = slowVals[Math.Max(0, slow.SelectedIndex)]; body["readonly"] = ro.IsChecked == true; }
         else { body["userLimit"] = (int)(double.IsNaN(limit.Value) ? 0 : limit.Value); body["bitrate"] = bitVals[Math.Max(0, bitrate.SelectedIndex)]; body["maxStream"] = streamVals[Math.Max(0, stream.SelectedIndex)]; body["fxOff"] = fx.IsChecked != true; }
-        if (c is null) await Run(() => Api.PostJson($"servers/{_sid}/channels", body), "Kanał utworzony");
-        else await Run(() => Api.PatchJson($"channels/{c.Id}", body), "Zapisano");
+        // 6.8: szyfrowanie wysyłamy tylko przy zmianie (PATCH kanału {e2ee}); nowy kanał — zaraz po utworzeniu
+        var wantE2ee = e2ee?.IsOn == true;
+        if (c is not null && e2ee is not null && wantE2ee != (c.E2ee == true)) body["e2ee"] = wantE2ee;
+        if (c is null) await Run(async () =>
+        {
+            var made = await Api.PostJson($"servers/{_sid}/channels", body);
+            if (wantE2ee && made.Long("id") is long nid) await _sh.C.SetChannelE2ee(nid, true);
+        }, wantE2ee ? "Kanał utworzony — szyfrowany od końca do końca" : "Kanał utworzony");
+        else await Run(() => Api.PatchJson($"channels/{c.Id}", body), body.ContainsKey("e2ee") ? (wantE2ee ? "Zapisano — szyfrowanie zacznie działać od następnej rozmowy" : "Zapisano — bez szyfrowania od następnej rozmowy") : "Zapisano");
     }
 
     // ───────────────────────── Członkowie i bany ─────────────────────────

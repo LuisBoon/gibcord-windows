@@ -288,7 +288,17 @@ public sealed class Sidebar : Grid
         var fg = sel || (unread && !muted) ? Theme.Fg : muted ? Theme.Mu2 : Theme.Mu;
         FrameworkElement glyph = c.IsStage ? U.I("\uE789", 15, fg) : c.IsVoice ? U.I("", 15, fg) : U.T("#", 17, U.Semi, fg).With(t => t.Width = 16);
         var name = U.T(c.Name, 14, unread && !muted ? U.Bold : U.Semi, fg);
-        var g = new Grid { Height = 32 }.Cols("22", "*", "auto", "auto").Add(glyph.At(0, 0), name.At(0, 1));
+        FrameworkElement title = name;
+        // 6.8: kłódka przy szyfrowanym kanale głosowym (albo gdy trwa na nim szyfrowana rozmowa — flagę mogli już wyłączyć)
+        if (c.IsVoice && (c.IsE2ee || S.VoiceE2ee.Contains(c.Id)))
+        {
+            var lk = U.I(E2eeUi.Lock, 11, fg);
+            lk.Margin = U.Th(6, 2, 0, 0);
+            lk.VerticalAlignment = VerticalAlignment.Center;
+            lk.Tip(c.IsE2ee ? "Kanał szyfrowany od końca do końca — głos, kamera i transmisje" : "Trwająca rozmowa jest szyfrowana od końca do końca");
+            title = U.H(0, name, lk).With(p => p.VerticalAlignment = VerticalAlignment.Center);
+        }
+        var g = new Grid { Height = 32 }.Cols("22", "*", "auto", "auto").Add(glyph.At(0, 0), title.At(0, 1));
         // kółko zębate (po najechaniu): ustawienia kanału — tylko dla osób, które mogą nim zarządzać
         Button? gear = null;
         if (S.Can(c.Id, Perm.ManageChannels))
