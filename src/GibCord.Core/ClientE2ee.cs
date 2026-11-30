@@ -83,8 +83,12 @@ public sealed partial class GibCordClient
     /// <summary>6.8: kanał głosowy serwera z włączonym szyfrowaniem od końca do końca (kłódka na liście kanałów).</summary>
     public bool ChannelE2ee(long cid) => Store.ChannelById(cid) is { IsE2ee: true };
 
-    /// <summary>6.8: czy serwer zna szyfrowane kanały (kanał głosowy ma pole e2ee) — inaczej przełącznika w ustawieniach nie pokazujemy.</summary>
-    public bool ServerKnowsChannelE2ee(long serverId) => Offline || Store.ServerById(serverId)?.Channels.Any(c => c.IsVoice && c.E2ee is not null) == true;
+    /// <summary>
+    /// 6.8: czy serwer zna szyfrowane kanały (/api/info → features.e2eeChannels albo kanał głosowy ma pole e2ee) — inaczej przełącznika
+    /// w ustawieniach kanału nie pokazujemy.
+    /// </summary>
+    public bool ServerKnowsChannelE2ee(long serverId) => Offline || Info?.Has("e2eeChannels") == true
+        || Store.ServerById(serverId)?.Channels.Any(c => c.IsVoice && c.E2ee is not null) == true;
 
     /// <summary>6.8: włącz / wyłącz szyfrowanie kanału głosowego (prawo „Zarządzanie kanałami”); zmiana działa od następnej rozmowy na kanale.</summary>
     public async Task SetChannelE2ee(long cid, bool on)

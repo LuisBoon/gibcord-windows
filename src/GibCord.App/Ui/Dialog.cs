@@ -289,3 +289,11 @@ sealed class AppDialog
         else if (layer.Parent is Panel p) p.Children.Remove(layer);
     }
 }
+
+/// <summary>Pomocniki okienek.</summary>
+static class Dialogs
+{
+    /// <summary>Tryb pokazowy (zrzuty w CI): okienko przewinięte na sam dół — nowe ustawienia bywają pod krawędzią.</summary>
+    public static void DemoScrollToEnd(ScrollViewer sv) => sv.Loaded += (_, _) =>
+        sv.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { sv.UpdateLayout(); sv.ChangeView(null, sv.ScrollableHeight, null, true); });
+}

@@ -214,3 +214,70 @@ public class ChannelE2eeTests
         Assert.Null(ja.Pending);
     }
 }
+
+/// <summary>
+/// 6.8 na żywo (kopia testowa serwera 6.8, GC_TEST_URL; LiveKit niepotrzebny): włączenie szyfrowania kanału z aplikacji,
+/// zmiana flagi u drugiej osoby, wejście z e2ee:true, a przy nieaktualnej fladze — 426 e2ee_required i jedno ponowne wejście z szyfrowaniem.
+/// Serwer bez features.e2eeChannels — test się pomija.
+/// </summary>
+public sealed class ChannelE2eeLiveTests
+{
+    [Fact]
+    public async Task SzyfrowanyKanalNaZywo()
+    {
+        var env = Environment.GetEnvironmentVariable("GC_TEST_URL");
+        if (string.IsNullOrEmpty(env)) return;
+        var l = new object();
+        GibCordClient New() => new(new Uri(env), new MemoryTokenStore(), null, x => { lock (l) x(); });
+        await using var jan = New();
+        await using var ola = New();
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        await LiveUser.Register(jan, "kj" + tag, "Jan");
+        await LiveUser.Register(ola, "ko" + tag, "Ola");
+        await jan.Start(); await ola.Start();
+        async Task Until(Func<bool> ok, string what, int ms = 10000)
+        {
+            var end = Environment.TickCount64 + ms;
+            while (Environment.TickCount64 < end) { lock (l) if (ok()) return; await Task.Delay(50); }
+            Assert.Fail("Nie doczekano się: " + what);
+        }
+        await Until(() => jan.Store.Loaded && ola.Store.Loaded && jan.Status == GatewayStatus.Connected && ola.Status == GatewayStatus.Connected, "połączenie");
+        if (jan.Info?.Has("e2eeChannels") != true) return; // serwer sprzed 6.8
+        var srv = await jan.Api.CreateServer("Narady " + tag);
+        await ola.Api.JoinInvite(await jan.Api.CreateInvite(srv.Id));
+        var made = await jan.Api.PostJson($"servers/{srv.Id}/channels", new { name = "Narada", type = "voice" });
+        var cid = made.Long("id")!.Value;
+        await Until(() => ola.Store.ChannelById(cid) is { E2ee: false }, "nowy kanał głosowy z polem e2ee u Oli");
+        Assert.True(jan.ServerKnowsChannelE2ee(srv.Id));
+        Assert.False(ola.WantsE2ee(cid));
+
+        // Jan włącza szyfrowanie — zmiana przychodzi zwykłym zdarzeniem kanału
+        await jan.SetChannelE2ee(cid, true);
+        await Until(() => ola.ChannelE2ee(cid) && jan.ChannelE2ee(cid), "kłódka u obu (channel_update)");
+        var infoJan = new List<string>();
+        jan.VoiceInfo += (m, _) => infoJan.Add(m);
+        await jan.JoinVoice(cid);
+        await Until(() => (jan.Store.Voice.GetValueOrDefault(cid)?.Any(m => m.UserId == jan.Store.Me.Id) ?? false) && ola.Store.VoiceE2ee.Contains(cid), "Jan na kanale, rozmowa szyfrowana (voice_state e2ee)");
+        Assert.Empty(infoJan);
+
+        // Ola ma nieaktualny stan (jakby nie doszło channel_update ani voice_state) — serwer odpowiada 426, aplikacja wchodzi jeszcze raz z szyfrowaniem
+        var diag = new List<string>(); var infoOla = new List<string>();
+        ola.Diag += m => { lock (diag) diag.Add(m); };
+        ola.VoiceInfo += (m, _) => infoOla.Add(m);
+        lock (l) { ola.Store.ChannelById(cid)!.E2ee = false; ola.Store.VoiceE2ee.Remove(cid); }
+        Assert.False(ola.WantsE2ee(cid));
+        await ola.JoinVoice(cid);
+        await Until(() => jan.Store.Voice.GetValueOrDefault(cid)?.Any(m => m.UserId == ola.Store.Me.Id) ?? false, "Ola na kanale po ponownym wejściu z szyfrowaniem");
+        lock (diag) Assert.Contains(diag, m => m.Contains("wymaga szyfrowania"));
+        Assert.Empty(infoOla); // bez komunikatu o błędzie
+        Assert.Equal(cid, ola.VoiceChannelId);
+        await ola.LeaveVoice();
+        await jan.LeaveVoice();
+        await Until(() => !jan.Store.VoiceE2ee.Contains(cid), "pusty kanał — koniec szyfrowanej rozmowy");
+
+        // wyłączenie: od następnej rozmowy bez szyfrowania
+        await jan.SetChannelE2ee(cid, false);
+        await Until(() => !ola.ChannelE2ee(cid), "flaga wyłączona u Oli");
+        Assert.False(ola.WantsE2ee(cid));
+    }
+}

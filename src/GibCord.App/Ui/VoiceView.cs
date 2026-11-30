@@ -851,6 +851,7 @@ static class VoiceSettings
             Title = "Głos i dźwięk", Content = new ScrollViewer { Content = panel, MaxHeight = 560, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             CloseButtonText = "Gotowe", XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
         };
+        if (GibCord.App.Options.Demo && GibCord.App.Options.View == "glos" && dlg.Content is ScrollViewer dsv) Dialogs.DemoScrollToEnd(dsv); // zrzut: tłumienie szumów na dole okna
         dlg.PreviewKeyDown += (_, e) =>
         {
             if (!waiting) return;

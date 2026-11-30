@@ -182,7 +182,8 @@ public sealed class ScreenShare : IDisposable
                 return;
             }
             using var sb = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface, BitmapAlphaMode.Premultiplied);
-            if (now - _lastPreview > 10_000) { _lastPreview = now; _ = SendPreview(SoftwareBitmap.Copy(sb)); }
+            // 6.8: w szyfrowanej rozmowie (prywatnej i na kanale) bez podglądu na serwerze — kadr szedłby do serwera bez szyfrowania (serwer i tak odrzuca: 409)
+            if (now - _lastPreview > 10_000 && !_c.Voice.Encrypted && !_c.CallEncrypted(_c.VoiceChannelId)) { _lastPreview = now; _ = SendPreview(SoftwareBitmap.Copy(sb)); }
             var w = sb.PixelWidth & ~1; var h = sb.PixelHeight & ~1;
             var full = sb.PixelWidth * sb.PixelHeight * 4;
             if (_buf.Length != full) _buf = new byte[full];

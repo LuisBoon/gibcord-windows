@@ -95,6 +95,7 @@ public sealed partial class GibCordClient
         var had = VoiceChannelId;
         VoiceChannelId = 0;
         DropE2ee();
+        _e2eeDemanded.Clear(); // 6.8: żądanie szyfrowania (426) dotyczyło tej rozmowy — następną ustala znów flaga kanału
         if (Offline)
         {
             if (had != 0 && Store.Voice.TryGetValue(had, out var l)) { l.RemoveAll(m => m.UserId == Store.Me.Id); Store.Apply(new GatewayEvent("voice_state", JsonSerializer.SerializeToElement(new { channelId = had, members = l }, Json.Options))); }
@@ -268,9 +269,10 @@ public sealed partial class GibCordClient
                 VoiceInfo?.Invoke(d.Str("error") ?? "Nie udało się puścić dźwięku", true);
                 return;
             case "error" when d.Str("op") == "voice_join" && d.Str("code") == "e2ee_required" && VoiceChannelId != 0 && Voice.State == VoiceState.Idle
+                              && (d.Long("channelId") ?? VoiceChannelId) == VoiceChannelId
                               && Store.ChannelById(VoiceChannelId) is { IsVoice: true } && _gw is not null && _e2eeDemanded.Add(VoiceChannelId):
             {
-                // 6.8: kanał serwera jest szyfrowany, a my mieliśmy starą flagę — wchodzimy jeszcze raz, tym razem z szyfrowaniem
+                // 6.8: kanał serwera jest szyfrowany (426 z channelId), a my mieliśmy starą flagę — raz jeszcze, tym razem z szyfrowaniem
                 var o = Voice.Options;
                 Diag?.Invoke($"e2ee: kanał {VoiceChannelId} wymaga szyfrowania — ponowne wejście");
                 _ = _gw.Send(new { t = "voice_join", channelId = VoiceChannelId, muted = o.Muted || o.Deafened, deafened = o.Deafened, e2ee = true });

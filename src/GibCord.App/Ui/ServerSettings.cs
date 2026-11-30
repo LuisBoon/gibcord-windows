@@ -391,7 +391,9 @@ public sealed partial class ServerSettingsPage : Grid
         stream.SelectedIndex = Math.Max(0, Array.IndexOf(streamVals, c?.MaxStream ?? "1080p"));
         var fx = new CheckField { Content = "Efekty głosu (robot, Gibek, olbrzym, jaskinia, radio)", IsChecked = c?.FxOff != true }; // 6.2
         // 6.8 (wariant 11A): szyfrowanie od końca do końca — tylko gdy serwer zna szyfrowane kanały (kanał głosowy ma pole e2ee)
-        var e2ee = voice && _sh.C.ServerKnowsChannelE2ee(srv.Id) ? Toggle("Szyfrowanie od końca do końca", c?.E2ee == true) : null;
+        // (nie na scenie — tam serwer zawsze ma e2ee:false)
+        var stage = type == "stage" || c?.IsStage == true;
+        var e2ee = voice && !stage && _sh.C.ServerKnowsChannelE2ee(srv.Id) ? Toggle("Szyfrowanie od końca do końca", c?.E2ee == true) : null;
         var form = U.V(8, U.T("Nazwa", 12.5, U.Semi, Theme.Mu), name, U.T("Kategoria", 12.5, U.Semi, Theme.Mu), cat, sync);
         if (!voice) form.Add(U.T("Opis", 12.5, U.Semi, Theme.Mu), topic, U.T("Tryb powolny", 12.5, U.Semi, Theme.Mu), slow, ro);
         else form.Add(limit, U.T("Jakość dźwięku", 12.5, U.Semi, Theme.Mu), bitrate, U.T("Transmisje ekranu", 12.5, U.Semi, Theme.Mu), stream, fx);
@@ -404,6 +406,7 @@ public sealed partial class ServerSettingsPage : Grid
         }
         form.Width = 420;
         var d = Dialog(c is null ? (type == "stage" ? "Nowa scena (mówią tylko osoby na scenie)" : voice ? "Nowy kanał głosowy" : "Nowy kanał tekstowy") : (voice ? "🔊 " : "#") + c.Name, form, c is null ? "Utwórz" : "Zapisz");
+        if (GibCord.App.Options.Demo && GibCord.App.Options.View == "kanalszyfr" && d.Content is ScrollViewer dsv) Dialogs.DemoScrollToEnd(dsv); // zrzut: przełącznik szyfrowania na dole okna
         if (await d.ShowAsync() != ContentDialogResult.Primary || name.Text.Trim().Length == 0) return;
         var body = new Dictionary<string, object?>
         {
