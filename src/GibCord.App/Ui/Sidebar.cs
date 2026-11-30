@@ -467,10 +467,12 @@ public sealed class Sidebar : Grid
             left.Add(dot.At(0, 0));
         }
         var (mic, hp) = VoiceUi.MuteButtons(_sh);
+        // 6.8: w rozmowie obok mikrofonu i słuchawek — szybki przycisk tłumienia szumów AI
+        var noise = _sh.C.VoiceChannelId != 0 ? VoiceUi.NoiseButton(_sh, 30) : null;
         var cog = U.IconButton(G.Settings, "Ustawienia (prawy przycisk: szybkie przełączniki)", () => _sh.ShowSettings(), 15, 30);
         cog.ContextFlyout = SettingsMenu.Build(_sh);
         leftBtn.VerticalAlignment = VerticalAlignment.Center;
-        _me.Add(leftBtn.At(0, 0, colSpan: 2), U.H(0, mic, hp, cog).With(h => h.VerticalAlignment = VerticalAlignment.Center).At(0, 2));
+        _me.Add(leftBtn.At(0, 0, colSpan: 2), U.H(0, mic, hp, noise, cog).With(h => h.VerticalAlignment = VerticalAlignment.Center).At(0, 2));
     }
 
     static MenuFlyoutItem Item(string text, string glyph, Action a)

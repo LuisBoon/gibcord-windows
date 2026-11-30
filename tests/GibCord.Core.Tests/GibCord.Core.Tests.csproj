@@ -17,5 +17,12 @@
   <ItemGroup>
     <!-- 6.4: zgodność szyfrowania z WebCrypto (uruchamiane tylko, gdy jest Node) -->
     <None Include="e2ee-node.mjs" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 6.8: próbka mowy do testu tłumienia szumów (LibriVox, domena publiczna; 16 kHz, 16 bit, mono) -->
+    <None Include="Dane\mowa-16k.raw" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- 6.8: RNNoise do testów tłumienia szumów — Windows: native/rnnoise/buduj-rnnoise.ps1 (CI), Linux: native/rnnoise/buduj-rnnoise.sh -->
+  <ItemGroup>
+    <None Include="..\..\native\out\win-x64\rnnoise.dll" Link="rnnoise.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\native\out\win-x64\rnnoise.dll')" />
+    <None Include="../../native/out/linux-x64/librnnoise.so" Link="librnnoise.so" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../../native/out/linux-x64/librnnoise.so')" />
   </ItemGroup>
 </Project>

@@ -17,7 +17,52 @@ public sealed class VoiceOptions
     public bool AutoSens { get; set; } = true;
     /// <summary>Ręczny próg wykrywania głosu w dB (−80 … −10).</summary>
     public double Sens { get; set; } = -50;
+    /// <summary>Stare ustawienie (do 6.7): redukcja szumów tak/nie. Czytane tylko, gdy nie ma <see cref="NoiseMode"/> (true → „AI”, false → „Wyłączona”);
+    /// trzymane w zgodzie z trybem, żeby starsza wersja aplikacji po cofnięciu dalej coś tłumiła.</summary>
     public bool NoiseSuppression { get; set; } = true;
+    string? _noiseMode;
+    /// <summary>
+    /// 6.8: tłumienie szumów jak na stronie: "off" (Wyłączona) | "browser" (Zwykła — filtr WebRTC) | "ai" (RNNoise + bramka VAD) |
+    /// "max" (RNNoise + filtr WebRTC + ostrzejsza bramka). null = jeszcze nie wybrano (ustawienia sprzed 6.8) → <see cref="NoiseChoice"/>.
+    /// </summary>
+    public string? NoiseMode
+    {
+        get => _noiseMode;
+        set
+        {
+            _noiseMode = value is "off" or "browser" or "ai" or "max" ? value : null;
+            if (_noiseMode is not null) NoiseSuppression = _noiseMode != "off";
+            if (_noiseMode is "ai" or "max") NoiseLastAi = _noiseMode;
+        }
+    }
+    /// <summary>Ostatni wybrany tryb AI ("ai" / "max") — szybki przycisk tłumienia wraca do niego po „Zwykła”.</summary>
+    public string? NoiseLastAi { get; set; }
+
+    /// <summary>Wybrany tryb (z migracją starego ustawienia: true → „AI”, false → „Wyłączona”).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string NoiseChoice => NoiseMode ?? (NoiseSuppression ? "ai" : "off");
+
+    /// <summary>Tryb faktycznie używany: bez biblioteki RNNoise tryby AI działają jak „Zwykła”.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string NoiseEff => NoiseChoice is "ai" or "max" && !Rnnoise.Available ? "browser" : NoiseChoice;
+
+    /// <summary>Tłumienie szumów AI działa (tryb „AI” albo „AI Max” i jest biblioteka).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NoiseAiOn => NoiseEff is "ai" or "max";
+
+    /// <summary>
+    /// Szybki przycisk tłumienia (pasek rozmowy): AI / AI Max → „Zwykła”; „Zwykła” / „Wyłączona” → ostatni tryb AI (domyślnie „AI”).
+    /// Zwraca nowy tryb.
+    /// </summary>
+    public string ToggleAiNoise()
+    {
+        NoiseMode = NoiseChoice is "ai" or "max" ? "browser" : NoiseLastAi is "max" ? "max" : "ai";
+        return NoiseMode!;
+    }
+
+    /// <summary>Nazwy trybów tłumienia szumów do okien i dziennika (jak na stronie).</summary>
+    public static string NoiseName(string mode) => mode switch { "off" => "Wyłączona", "browser" => "Zwykła", "ai" => "AI", "max" => "AI Max", _ => mode };
+
     public bool EchoCancellation { get; set; } = true;
     public bool AutoGain { get; set; } = true;
     /// <summary>Klawisz „naciśnij, aby mówić” (kod wirtualnego klawisza Windows, 0 = nie ustawiono).</summary>

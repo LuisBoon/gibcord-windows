@@ -125,6 +125,7 @@ static class VoiceUi
             panel.Add(Row("Osób w rozmowie", (sh.S.Voice.GetValueOrDefault(c.VoiceChannelId)?.Count ?? 0).ToString()));
             if (c.Voice.ScreenSharing) panel.Add(Row("Nadajesz ekran", App.Prefs.StreamQuality + " · " + App.Prefs.StreamFps + " kl/s" + (sh.W.Screen?.AudioActive == true ? " · z dźwiękiem" : ""), Theme.Red));
             panel.Add(U.T("Głos idzie przez serwer GibCorda (LiveKit), szyfrowany w drodze.", 11, null, Theme.Mu2, wrap: true));
+            panel.Add(U.T("Tłumienie szumów: " + VoiceOptions.NoiseName(c.Voice.NoiseActive), 11, null, Theme.Mu2, wrap: true)); // 6.8
         }
         t.Tick += (_, _) => Draw();
         fly.Opened += (_, _) => t.Start();
@@ -215,6 +216,90 @@ static class VoiceUi
         var mic = U.IconButton(micOff ? G.MicOff : G.Mic, micOff ? "Włącz mikrofon" : "Wycisz mikrofon", () => { sh.C.ToggleMute(); Tones.Play(sh.C.Voice.Options.Muted ? "mute" : "unmute"); App.Prefs.Save(); }, 15, 30, micOff ? Theme.Red : null);
         var deaf = U.IconButton(o.Deafened ? G.SpeakerOff : G.Headphones, o.Deafened ? "Włącz dźwięk" : "Wyłącz dźwięk (wygłuszenie)", () => { sh.C.ToggleDeafen(); Tones.Play(sh.C.Voice.Options.Deafened ? "mute" : "unmute"); App.Prefs.Save(); }, 15, 30, o.Deafened ? Theme.Red : null);
         return (mic, deaf);
+    }
+
+    // ── 6.8: tłumienie szumów AI ──
+
+    /// <summary>Zmiana trybu tłumienia szumów (szybki przycisk albo ustawienia głosu) — przyciski fali odświeżają się na miejscu, bez przebudowy paneli.</summary>
+    public static event Action? NoiseChanged;
+
+    /// <summary>Nowy tryb tłumienia szumów ("off" | "browser" | "ai" | "max"): zapis, wpis do dziennika i od razu na mikrofonie (także w trwającej rozmowie).</summary>
+    public static void SetNoise(Shell sh, string mode)
+    {
+        var o = sh.C.Voice.Options;
+        if (o.NoiseMode == mode) return;
+        o.NoiseMode = mode;
+        App.Prefs.Save();
+        App.Log($"Tłumienie szumów: {VoiceOptions.NoiseName(mode)}{(o.NoiseEff != mode ? $" (działa: {VoiceOptions.NoiseName(o.NoiseEff)})" : "")}");
+        NoiseChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// 6.8 (wariant 1B): szybki przycisk tłumienia szumów AI obok mikrofonu i słuchawek. Podświetlony = „AI” albo „AI Max”;
+    /// kliknięcie → „Zwykła”, ponownie → ostatni tryb AI (domyślnie „AI”). Ten sam stan co w ustawieniach głosu.
+    /// <paramref name="round"/> — okrągły, jak duże przyciski pod rozmową.
+    /// </summary>
+    public static Button NoiseButton(Shell sh, double box, bool round = false)
+    {
+        var o = sh.C.Voice.Options;
+        var b = new Button
+        {
+            Width = box, Height = box, Padding = U.Th(0), BorderThickness = U.Th(0), VerticalAlignment = VerticalAlignment.Center,
+            CornerRadius = new CornerRadius(round ? box / 2 : 8), Background = Theme.Transparent,
+        };
+        var icon = box > 40 ? 18 : 15;
+        // AI działa naprawdę (silnik, nie samo ustawienie) / AI nie może działać (brak rnnoise.dll albo biblioteka zawiodła w trakcie)
+        bool On() => sh.C.Voice.NoiseActive is "ai" or "max";
+        bool Unavailable() => !Rnnoise.Available || o.NoiseChoice is "ai" or "max" && !On();
+        void Update()
+        {
+            var on = On();
+            var na = Unavailable();
+            b.Content = WaveIcon(icon, on ? (round ? U.B("#ffffff") : Theme.Green) : Theme.Mu, slash: !on);
+            b.Background = on ? (round ? U.B("#2fa66a") : U.Alpha("#2fa66a", .18)) : round ? U.W(.1) : Theme.Transparent;
+            var tip = na ? "Tłumienie szumów AI: niedostępne na tym komputerze"
+                : on ? "Tłumienie szumów AI: włączone" + (sh.C.Voice.NoiseActive == "max" ? " (AI Max)" : "")
+                : "Tłumienie szumów AI: wyłączone";
+            ToolTipService.SetToolTip(b, tip);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip); // czytnik ekranu mówi stan, nie tylko „przycisk”
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(b, na ? "Działa zwykłe tłumienie szumów" : on ? "Naciśnij, żeby przełączyć na zwykłe tłumienie szumów" : "Naciśnij, żeby włączyć tłumienie szumów AI");
+        }
+        b.Click += (_, _) =>
+        {
+            if (Unavailable())
+            {
+                sh.Info("Tłumienie szumów AI nie działa na tym komputerze — działa zwykłe. Szczegóły są w dzienniku (Pomoc → Zgłoś problem).", true);
+                return;
+            }
+            SetNoise(sh, o.NoiseChoice is "ai" or "max" ? "browser" : o.NoiseLastAi is "max" ? "max" : "ai");
+        };
+        void OnChanged() => Update();
+        b.Loaded += (_, _) => { NoiseChanged -= OnChanged; NoiseChanged += OnChanged; Update(); };
+        b.Unloaded += (_, _) => NoiseChanged -= OnChanged;
+        b.Resources["ButtonBackgroundDisabled"] = Theme.Transparent;
+        b.Resources["ButtonBorderBrushDisabled"] = Theme.Transparent;
+        Update();
+        return Motion.Pressable(b, .88f);
+    }
+
+    /// <summary>Ikona fali (tłumienie szumów); <paramref name="slash"/> — przekreślona (AI wyłączone).</summary>
+    static FrameworkElement WaveIcon(double size, Brush fg, bool slash)
+    {
+        var c = new Canvas { Width = 18, Height = 16 };
+        var f = new PathFigure { StartPoint = new(1, 8), IsClosed = false, IsFilled = false };
+        // cztery półfale: niższe na brzegach, wyższe w środku
+        double x = 1; var up = true;
+        foreach (var amp in new[] { 3.5, 6.0, 6.0, 3.5 })
+        {
+            var h = (up ? -1 : 1) * amp * 4 / 3; // punkty kontrolne krzywej Béziera → szczyt na wysokości amp
+            f.Segments.Add(new BezierSegment { Point1 = new(x + 4 / 3.0, 8 + h), Point2 = new(x + 8 / 3.0, 8 + h), Point3 = new(x + 4, 8) });
+            x += 4; up = !up;
+        }
+        var g = new PathGeometry();
+        g.Figures.Add(f);
+        c.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = g, Stroke = fg, StrokeThickness = 1.7, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
+        if (slash) c.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = 2.5, Y1 = 1.5, X2 = 15.5, Y2 = 14.5, Stroke = fg, StrokeThickness = 1.7, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+        return new Viewbox { Child = c, Width = size * 18 / 16, Height = size, IsHitTestVisible = false };
     }
 
     /// <summary>Głośność osoby (0–200%) i wyciszenie tylko u mnie — dymek pod prawym przyciskiem.</summary>
@@ -516,6 +601,7 @@ public sealed class VoiceView : Grid, IDisposable
         {
             var (mic, deaf) = VoiceUi.MuteButtons(_sh);
             foreach (var b in new[] { mic, deaf }) { b.Width = 44; b.Height = 44; b.Background = U.W(.1); b.CornerRadius = new CornerRadius(22); }
+            var noise = VoiceUi.NoiseButton(_sh, 44, round: true); // 6.8: szybki przycisk tłumienia szumów AI
             var leave = new Button { Content = U.I(G.HangUp, 18, U.B("#ffffff")), Width = 56, Height = 44, CornerRadius = new CornerRadius(22), Background = Theme.Red2, BorderThickness = U.Th(0) };
             leave.Click += (_, _) => _ = C.LeaveVoice();
             ToolTipService.SetToolTip(leave, "Rozłącz");
@@ -548,7 +634,7 @@ public sealed class VoiceView : Grid, IDisposable
             var radio = U.IconButton("\uE8D6", radioOn ? "Radio gra — dodaj utwory" : "Radio: muzyka dla wszystkich na kanale", () => RadioUi.Ask(_sh), 16, 44, radioOn ? U.B("#ffffff") : null);
             radio.Background = radioOn ? U.B("#8a3a5c") : U.W(.1); radio.CornerRadius = new CornerRadius(22);
             if (C.Offline && !Options.Demo) radio.Visibility = Visibility.Collapsed;
-            var row = U.H(12, stageBtn, mic, deaf, cam, screen, fxBtn, sb, radio, tv, board, settings, leave).With(p => p.HorizontalAlignment = HorizontalAlignment.Center);
+            var row = U.H(12, stageBtn, mic, deaf, noise, cam, screen, fxBtn, sb, radio, tv, board, settings, leave).With(p => p.HorizontalAlignment = HorizontalAlignment.Center);
             _controls.Child = RadioUi.Bar(_sh, _cid) is { } rbar ? U.V(4, rbar, row) : row;
         }
         else
@@ -667,7 +753,7 @@ public sealed class CallBar : Grid
             var screen = U.IconButton(G.Screen, sharing ? "Zakończ transmisję" : "Udostępnij ekran", () => VoiceUi.ToggleScreen(_sh), 15, 32, sharing ? Theme.Red : null);
             if (c.Offline || _sh.W.Cam is null) cam.Visibility = Visibility.Collapsed;
             if (c.Offline || _sh.W.Screen is null) screen.Visibility = Visibility.Collapsed;
-            right.Add(mic, deaf, cam, screen, VoiceUi.SoundboardButton(_sh, 32), leave);
+            right.Add(mic, deaf, VoiceUi.NoiseButton(_sh, 32), cam, screen, VoiceUi.SoundboardButton(_sh, 32), leave); // 6.8: fala = tłumienie szumów AI
         }
         else
         {
@@ -682,7 +768,7 @@ public sealed class CallBar : Grid
     public void Tick() { foreach (var (uid, av) in _avs) av.Talking = _sh.C.IsSpeaking(uid); }
 }
 
-/// <summary>Ustawienia głosu: mikrofon, głośniki, czułość, „naciśnij, aby mówić”, redukcja szumów.</summary>
+/// <summary>Ustawienia głosu: mikrofon, głośniki, czułość, „naciśnij, aby mówić”, tłumienie szumów (6.8: tryby jak na stronie).</summary>
 static class VoiceSettings
 {
     public static async void Show(Shell sh)
@@ -729,6 +815,20 @@ static class VoiceSettings
         auto.Toggled += (_, _) => { o.AutoSens = auto.IsOn; sens.IsEnabled = !auto.IsOn; App.Prefs.Save(); };
         sens.ValueChanged += (_, e) => { o.Sens = e.NewValue; App.Prefs.Save(); };
         SwitchField Sw(string header, bool on, Action<bool> set) { var t = new SwitchField { Header = header, IsOn = on }; t.Toggled += (_, _) => { set(t.IsOn); App.Prefs.Save(); }; return t; }
+        // 6.8: tłumienie szumów jak na stronie — Wyłączona / Zwykła / AI / AI Max (ten sam stan co szybki przycisk fali przy mikrofonie)
+        string[] noiseKeys = ["off", "browser", "ai", "max"];
+        var noise = new DropField { HorizontalAlignment = HorizontalAlignment.Stretch };
+        noise.Items.Add("Wyłączona");
+        noise.Items.Add("Zwykła — filtr wbudowany w rozmowy");
+        noise.Items.Add("AI — wentylator, szum, klawiatura między słowami");
+        noise.Items.Add("AI Max — głośne miejsca");
+        noise.SelectedIndex = Math.Max(0, Array.IndexOf(noiseKeys, o.NoiseChoice));
+        var noiseNote = U.T("", 11.5, null, Theme.Mu2, wrap: true);
+        void NoiseNote() => noiseNote.Text = o.NoiseChoice is "ai" or "max" && sh.C.Voice.NoiseActive is not ("ai" or "max")
+            ? "Tłumienie AI nie działa na tym komputerze (brak biblioteki RNNoise) — działa „Zwykła”. Szczegóły są w dzienniku."
+            : "AI wycina wentylator i szum, a bramka głosu wycisza klawiaturę, myszkę i stuki między słowami. AI Max dokłada filtr wbudowany i ostrzejszą bramkę — na głośne miejsca. Zwykła to sam filtr wbudowany.";
+        NoiseNote();
+        noise.SelectionChanged += (_, _) => { if (noise.SelectedIndex >= 0) { VoiceUi.SetNoise(sh, noiseKeys[noise.SelectedIndex]); NoiseNote(); } };
 
         var panel = U.V(10,
             U.T("Mikrofon", 12, U.Bold, Theme.Mu), micBox, U.T("Głośność mikrofonu", 11.5, null, Theme.Mu2), inVol,
@@ -738,7 +838,7 @@ static class VoiceSettings
             U.T("Test mikrofonu — powiedz coś", 12, U.Bold, Theme.Mu), meter, thr,
             auto, sens,
             U.HLine(.1),
-            Sw("Redukcja szumów", o.NoiseSuppression, v => o.NoiseSuppression = v),
+            U.T("Tłumienie szumów", 12, U.Bold, Theme.Mu), noise, noiseNote,
             Sw("Usuwanie echa", o.EchoCancellation, v => o.EchoCancellation = v),
             Sw("Automatyczna głośność mikrofonu", o.AutoGain, v => o.AutoGain = v));
         panel.Width = 420;

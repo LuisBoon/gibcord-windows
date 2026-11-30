@@ -53,6 +53,10 @@ public sealed class VoiceEngine : IAsyncDisposable
     string? _micSid;
     AudioProcessingModule? _apm;
     (bool Ns, bool Ec, bool Agc) _apmCfg;
+    // 6.8: tłumienie szumów AI (RNNoise) i bramka VAD — tworzone i używane na wątku mikrofonu (MicFrame)
+    Rnnoise? _rnn;
+    VadGate? _vadGate;
+    bool _rnnBroken;
     Task? _micPump;
     CancellationTokenSource? _cts;
     VoiceMedia? _media;
@@ -139,6 +143,10 @@ public sealed class VoiceEngine : IAsyncDisposable
 
     /// <summary>Zmiana stanu: połączenie, uprawnienia, lista obrazów (wątek w tle).</summary>
     public event Action? Changed;
+    /// <summary>Wpis do dziennika technicznego (np. tłumienie szumów AI przestało działać) — wątek w tle.</summary>
+    public event Action<string>? Note;
+    /// <summary>6.8: tryb tłumienia szumów, który właśnie działa na mikrofonie ("off" | "browser" | "ai" | "max").</summary>
+    public string NoiseActive => _rnnBroken && Options.NoiseEff is "ai" or "max" ? "browser" : Options.NoiseEff;
     /// <summary>Rozłączenie, którego nie zleciliśmy (np. moderator, zerwane połączenie) — powód po polsku.</summary>
     public event Action<string, bool>? Dropped;
 
@@ -572,7 +580,9 @@ public sealed class VoiceEngine : IAsyncDisposable
 
     AudioProcessingModule? Apm()
     {
-        var cfg = (Options.NoiseSuppression, Options.EchoCancellation, Options.AutoGain);
+        // 6.8: filtr szumów WebRTC w trybie „Zwykła” i „AI Max” (jak filtr przeglądarki na stronie); w „AI” szumy wycina sam RNNoise
+        var noise = NoiseActive;
+        var cfg = (noise is "browser" or "max", Options.EchoCancellation, Options.AutoGain);
         if (cfg == _apmCfg && (_apm is not null || cfg == (false, false, false))) return _apm;
         try { _apm?.Dispose(); } catch { }
         _apm = null;
@@ -585,6 +595,33 @@ public sealed class VoiceEngine : IAsyncDisposable
         }
         catch { _apm = null; }
         return _apm;
+    }
+
+    /// <summary>6.8: RNNoise i bramka dla obecnego trybu (null — tryb bez AI albo biblioteka nie działa). Tylko wątek mikrofonu.</summary>
+    (Rnnoise Rnn, VadGate Gate)? Ai()
+    {
+        var mode = NoiseActive;
+        if (mode is not ("ai" or "max"))
+        {
+            if (_rnn is not null) { _rnn.Dispose(); _rnn = null; _vadGate = null; }
+            return null;
+        }
+        if (_rnn is null)
+        {
+            try { _rnn = new Rnnoise(); }
+            catch (Exception ex) { RnnFailed(ex); return null; }
+        }
+        if (_vadGate?.Mode != mode) _vadGate = new VadGate(mode);
+        return (_rnn, _vadGate);
+    }
+
+    /// <summary>Biblioteka RNNoise zawiodła: do końca działania aplikacji zwykłe tłumienie (nigdy cisza zamiast głosu) + wpis do dziennika.</summary>
+    void RnnFailed(Exception ex)
+    {
+        _rnnBroken = true;
+        try { _rnn?.Dispose(); } catch { }
+        _rnn = null; _vadGate = null;
+        try { Note?.Invoke("Tłumienie szumów AI nie działa (" + ex.Message + ") — zostaje zwykłe tłumienie"); } catch { }
     }
 
     /// <summary>
@@ -606,7 +643,16 @@ public sealed class VoiceEngine : IAsyncDisposable
         var pcm = new short[FrameSamples];
         for (var i = 0; i < FrameSamples; i++) pcm[i] = Pcm.ToShort(_micAcc[i]);
         var frame = new AudioFrame(pcm, Rate, 1, FrameSamples);
-        try { Apm()?.ProcessStream(frame); } catch { }
+        try { Apm()?.ProcessStream(frame); } catch { } // echo, (zwykłe tłumienie szumów), automatyczna głośność
+        if (Ai() is { } ai) // 6.8: szumy AI po usunięciu echa, przed bramką i wysyłką
+        {
+            try
+            {
+                var vad = ai.Rnn.Process(frame.DataMutable);
+                ai.Gate.Apply(frame.DataMutable, vad); // między słowami ściszenie (AI −24 dB, AI Max −50 dB)
+            }
+            catch (Exception ex) { RnnFailed(ex); }
+        }
         var db = Pcm.Db(frame.Data);
         _micDb = db;
         var now = Environment.TickCount64;
@@ -844,6 +890,8 @@ public sealed class VoiceEngine : IAsyncDisposable
         await DisconnectAsync().ConfigureAwait(false);
         try { _apm?.Dispose(); } catch { }
         _apm = null;
+        try { _rnn?.Dispose(); } catch { } // Process po Dispose nic nie robi (blokada w Rnnoise) — mikrofon może jeszcze chwilę podawać próbki
+        _rnn = null;
     }
 
     // ───────────────────────── dźwięk jednej osoby ─────────────────────────

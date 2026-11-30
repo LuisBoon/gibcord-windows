@@ -32,6 +32,7 @@ public sealed partial class GibCordClient
         v.Changed += () => _ui(() => VoiceChanged?.Invoke());
         v.Dropped += (text, final) => _ui(() => OnVoiceDropped(text, final));
         v.DecryptTrouble += uid => _ui(() => OnDecryptTrouble(uid)); // 6.4
+        v.Note += s => Diag?.Invoke(s); // 6.8: np. tłumienie szumów AI przestało działać
         return v;
     }
 

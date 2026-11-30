@@ -129,8 +129,18 @@ public sealed class MainWindow : Window
         Environment.Exit(0);
     }
 
+    /// <summary>6.8: czy tłumienie szumów AI (rnnoise.dll) działa — raz na uruchomienie do dziennika; bez biblioteki aplikacja zostaje przy „Zwykła”.</summary>
+    static void LogNoiseAi() => Task.Run(() =>
+    {
+        var o = App.Prefs.Voice;
+        App.Log(GibCord.Core.Voice.Rnnoise.Available
+            ? $"Tłumienie szumów AI: RNNoise gotowe · tryb: {GibCord.Core.Voice.VoiceOptions.NoiseName(o.NoiseChoice)}"
+            : $"Tłumienie szumów AI niedostępne ({GibCord.Core.Voice.Rnnoise.LoadError}) — działa „Zwykła” (wybrany tryb: {GibCord.Core.Voice.VoiceOptions.NoiseName(o.NoiseChoice)})");
+    });
+
     public void Start()
     {
+        LogNoiseAi();
         if (Options.Demo)
         {
             Client = Demo.CreateClient(UiRun);
@@ -879,7 +889,7 @@ public sealed class MainWindow : Window
                 ov.Notify("Ola · #ogólne · Ekipa Gibka", "wbijacie dziś na Minecrafta? 🎮");
                 ov.Notify("Kuba", "zaraz będę, robię herbatę");
             }
-            if (Options.View is "switcher" or "profile" or "profil64" or "e2eekod" or "emoji" or "overlay" or "menu" or "confirm" or "screenpick" or "fields" or "dropdown" or "calendar" or "timepick" or "files") await Task.Delay(2500);
+            if (Options.View is "switcher" or "profile" or "profil64" or "e2eekod" or "emoji" or "overlay" or "menu" or "confirm" or "screenpick" or "fields" or "dropdown" or "calendar" or "timepick" or "files" or "glos") await Task.Delay(2500);
             if (Options.View == "tray") { Tray.DemoMenu(this); await Task.Delay(1500); }
             // własne okienka leżą w samym oknie (wchodzą na zrzut z przyciemnieniem); menu i listy rozwijane — w warstwie wyskakujących
             UIElement target = _root;

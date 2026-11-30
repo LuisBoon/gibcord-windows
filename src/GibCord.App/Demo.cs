@@ -139,6 +139,8 @@ public static class Demo
                 sh.Go(0, DmOla);
                 sh.StartCall(DmOla);
                 break;
+            // ── 6.8 ──
+            case "glos": sh.Go(Eg, Ogolne); VoiceSettings.Show(sh); break; // ustawienia głosu: tryby tłumienia szumów
             case "setprofil": // ustawienia → Mój profil → wygląd profilu (ramka, efekt, kolory, wizytówka)
                 SettingsPage.DemoShowcase = new ShowcaseOptions
                 {

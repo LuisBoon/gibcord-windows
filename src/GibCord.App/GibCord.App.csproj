@@ -47,6 +47,12 @@
   <ItemGroup>
     <Content Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- 6.8: tłumienie szumów AI — rnnoise.dll (RNNoise 0.2, BSD-3-Clause) budowana w CI przez native/rnnoise/buduj-rnnoise.ps1;
+       trafia obok GibCord.exe (instalator i paczka Sklepu). Bez niej aplikacja działa ze zwykłym tłumieniem (filtr WebRTC). -->
+  <ItemGroup Condition="Exists('..\..\native\out\win-x64\rnnoise.dll')">
+    <Content Include="..\..\native\out\win-x64\rnnoise.dll" Link="rnnoise.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\native\out\win-x64\rnnoise-COPYING.txt" Link="licenses\rnnoise-COPYING.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <!-- paczka do Microsoft Store (CI, zadanie „sklep”): manifest i grafiki kafelków kopiowane ze store/ -->
   <ItemGroup Condition="'$(WindowsPackageType)' == 'MSIX'">
     <AppxManifest Include="Package.appxmanifest" />

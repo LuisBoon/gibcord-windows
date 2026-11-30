@@ -7,3 +7,6 @@ Releases/
 artifacts/
 TestResults/
 *.binlog
+native/out/
+native/rnnoise-src/
+native/*.tar.gz

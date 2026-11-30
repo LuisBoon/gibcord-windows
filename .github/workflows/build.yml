@@ -42,6 +42,18 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Host "Wersja: $v"
 
+      # 6.8: tłumienie szumów AI — rnnoise.dll z przypiętego commitu RNNoise i modelu (suma SHA-256), w pamięci podręcznej
+      - name: RNNoise (pamięć podręczna)
+        uses: actions/cache@v4
+        with:
+          path: native/out/win-x64
+          key: rnnoise-win-x64-${{ hashFiles('native/rnnoise/buduj-rnnoise.ps1') }}
+
+      - name: RNNoise (rnnoise.dll)
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./native/rnnoise/buduj-rnnoise.ps1
+
       # LiveKit w tym samym kroku co testy — Windows zamyka procesy uruchomione w kroku po jego końcu
       - name: Testy rdzenia (z głosem przez lokalny LiveKit)
         timeout-minutes: 12
@@ -61,6 +73,7 @@ jobs:
           GC_LK_URL: ws://127.0.0.1:7880
           GC_LK_KEY: devkey
           GC_LK_SECRET: secret
+          GC_RNNOISE: '1' # 6.8: brak rnnoise.dll w testach = błąd
 
       - name: Aplikacja (publikacja)
         run: dotnet publish src/GibCord.App -c Release -r win-x64 -p:Platform=x64 --self-contained -o publish -p:Version=${{ steps.ver.outputs.version }} -p:PublishReadyToRun=true
@@ -68,6 +81,9 @@ jobs:
       - name: Rozmiar
         shell: pwsh
         run: |
+          # 6.8: tłumienie szumów AI musi być w aplikacji (instalator bierze ten katalog)
+          foreach ($f in 'rnnoise.dll', 'licenses\rnnoise-COPYING.txt') { if (-not (Test-Path (Join-Path publish $f))) { throw "W aplikacji nie ma $f" } }
+          Write-Host ("rnnoise.dll w aplikacji: {0:N0} KB" -f ((Get-Item publish\rnnoise.dll).Length / 1KB))
           $s = (Get-ChildItem publish -Recurse | Measure-Object Length -Sum).Sum
           Write-Host ("Aplikacja: {0:N1} MB, plików: {1}" -f ($s / 1MB), (Get-ChildItem publish -Recurse -File).Count)
           Get-ChildItem publish -Recurse -File | Sort-Object Length -Descending | Select-Object -First 30 | ForEach-Object { "{0,8:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring((Resolve-Path publish).Path.Length + 1) }
@@ -77,7 +93,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force zrzuty | Out-Null
-          foreach ($v in 'chat','dm','friends','login','updating','switcher','profile','voice','thread','emoji','search','dmcall','settings','srvsettings','watch','srvroles','srvmembers','setapp','inbox','compact','overlay','adminsys','adminstats','adminact','adminmail','later','imgedit','accounts','loginacc','menu','confirm','setgames','bots','screenpick','fields','dropdown','calendar','timepick','files','tray','forest','srvroles2','winter','winterlogin','wrapcard','wrapped','wrapped2','wrapped3','stage','board','kalambury','kalambury2','kalkoniec','vfx','radio','profil64','setprofil','most','srvmost','e2ee','e2eekod','setdata','help','terms','loginmail','register') {
+          foreach ($v in 'chat','dm','friends','login','updating','switcher','profile','voice','thread','emoji','search','dmcall','settings','srvsettings','watch','srvroles','srvmembers','setapp','inbox','compact','overlay','adminsys','adminstats','adminact','adminmail','later','imgedit','accounts','loginacc','menu','confirm','setgames','bots','screenpick','fields','dropdown','calendar','timepick','files','tray','forest','srvroles2','winter','winterlogin','wrapcard','wrapped','wrapped2','wrapped3','stage','board','kalambury','kalambury2','kalkoniec','vfx','radio','profil64','setprofil','most','srvmost','e2ee','e2eekod','setdata','help','terms','loginmail','register','glos') {
             $out = Join-Path $pwd "zrzuty\$v.png"
             $p = Start-Process -FilePath publish\GibCord.exe -ArgumentList '--demo','--view',$v,'--screenshot',"`"$out`"" -PassThru
             if (-not $p.WaitForExit(45000)) { $p.Kill(); Write-Host "::warning::Zrzut ${v} - przekroczony czas" }
@@ -171,6 +187,14 @@ jobs:
           vpk pack -u GibCord6 -v ${{ steps.ver.outputs.version }} -p publish -e GibCord.exe -o Releases `
             --packTitle "$(if ('${{ steps.ver.outputs.version }}' -match '-') { 'GibCord 6.0 beta' } else { 'GibCord' })" --packAuthors "GibCord" --icon src/GibCord.App/Assets/gibcord.ico --shortcuts Desktop,StartMenuRoot --noPortable
           Get-ChildItem Releases | Format-Table Name, Length
+          # 6.8: rnnoise.dll w paczce instalatora (pełna paczka Velopack = to, co trafia na dysk przy instalacji i aktualizacji)
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $full = Get-ChildItem Releases -Filter *-full.nupkg | Select-Object -First 1
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($full.FullName)
+          $rn = $zip.Entries | Where-Object { $_.Name -in 'rnnoise.dll', 'rnnoise-COPYING.txt' } | ForEach-Object { "$($_.FullName) ($($_.Length))" }
+          $zip.Dispose()
+          Write-Host "RNNoise w paczce instalatora: $($rn -join ', ')"
+          if (-not ($rn -match 'rnnoise\.dll')) { throw 'W paczce instalatora nie ma rnnoise.dll' }
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -214,6 +238,18 @@ jobs:
           "msix=$v" >> $env:GITHUB_OUTPUT
           Write-Host "Wersja paczki: $v"
 
+      # 6.8: tłumienie szumów AI — rnnoise.dll z przypiętego commitu RNNoise i modelu (suma SHA-256), w pamięci podręcznej
+      - name: RNNoise (pamięć podręczna)
+        uses: actions/cache@v4
+        with:
+          path: native/out/win-x64
+          key: rnnoise-win-x64-${{ hashFiles('native/rnnoise/buduj-rnnoise.ps1') }}
+
+      - name: RNNoise (rnnoise.dll)
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./native/rnnoise/buduj-rnnoise.ps1
+
       - name: Paczka MSIX
         shell: pwsh
         run: |
@@ -230,8 +266,11 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zip = [System.IO.Compression.ZipFile]::OpenRead($msix.FullName)
           $pri = $zip.Entries | Where-Object { $_.FullName -like '*.pri' } | ForEach-Object { "$($_.FullName) ($($_.Length))" }
+          $rn = $zip.Entries | Where-Object { $_.Name -in 'rnnoise.dll', 'rnnoise-COPYING.txt' } | ForEach-Object { "$($_.FullName) ($($_.Length))" }
           $zip.Dispose()
           Write-Host "Pliki .pri w paczce: $($pri -join ', ')"
+          Write-Host "RNNoise w paczce Sklepu: $($rn -join ', ')"
+          if (-not ($rn -match '^rnnoise\.dll')) { throw 'W paczce Sklepu nie ma rnnoise.dll (tłumienie szumów AI)' }
           if (-not ($pri -match '^resources\.pri')) { Write-Host '::error::W paczce nie ma resources.pri — WinUI nie znajdzie swoich zasobów' }
           Copy-Item $msix.FullName "GibCord-Sklep-${{ steps.ver.outputs.msix }}.msix"
           Write-Host ("Paczka: {0} ({1:N1} MB)" -f $msix.Name, ($msix.Length / 1MB))

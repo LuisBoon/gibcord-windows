@@ -909,7 +909,7 @@ public sealed partial class SettingsPage : Grid
         }
         catch (Exception ex) { sb.AppendLine("Urządzenia: błąd " + ex.Message); }
         sb.AppendLine($"Wybrane: mikrofon „{(o.InputDevice == "" ? "domyślny" : o.InputDevice)}”, głośniki „{(o.OutputDevice == "" ? "domyślne" : o.OutputDevice)}”");
-        sb.AppendLine($"Tryb: {o.Mode} · czułość auto: {o.AutoSens} · szumy: {o.NoiseSuppression} · echo: {o.EchoCancellation} · wzmocnienie: {o.AutoGain}");
+        sb.AppendLine($"Tryb: {o.Mode} · czułość auto: {o.AutoSens} · szumy: {GibCord.Core.Voice.VoiceOptions.NoiseName(o.NoiseChoice)} (działa: {GibCord.Core.Voice.VoiceOptions.NoiseName(c.Voice.NoiseActive)}{(GibCord.Core.Voice.Rnnoise.Available ? "" : ", brak RNNoise")}) · echo: {o.EchoCancellation} · wzmocnienie: {o.AutoGain}");
         sb.AppendLine($"Rozmowa: kanał {c.VoiceChannelId} · silnik: {v.State} · jakość: {v.Quality} · wyciszony: {o.Muted} · bez dźwięku: {o.Deafened}");
         sb.AppendLine($"Dźwięk: {(_sh.W.Voice?.AudioError ?? "bez błędów")}");
         sb.AppendLine("— dziennik (ostatnie 80 linii) —");

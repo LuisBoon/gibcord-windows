@@ -34,7 +34,8 @@ Serwer pozwala na 10 logowań na minutę z jednego adresu.
 
 - Na Windowsie: `dotnet publish src/GibCord.App -c Release -r win-x64 -p:Platform=x64 --self-contained -o publish`
 - Na Linuksie (tylko sprawdzenie kodu): `tools/kompiluj.sh` i `dotnet test tests/GibCord.Core.Tests`
+- Tłumienie szumów AI (6.8): `rnnoise.dll` (RNNoise 0.2, model „little”, przypięty commit i suma SHA-256 modelu) buduje CI skryptem `native/rnnoise/buduj-rnnoise.ps1` (clang z LLVM); trafia obok `GibCord.exe`, do instalatora i paczki Sklepu. Do testów na Linuksie: `nice -n 19 ionice -c3 native/rnnoise/buduj-rnnoise.sh`. Bez biblioteki aplikacja działa ze zwykłym tłumieniem (filtr WebRTC) i zapisuje to w dzienniku.
 - GitHub Actions (`.github/workflows/build.yml`) buduje przy każdym pushu, robi zrzuty ekranu z trybu pokazowego (`GibCord.exe --demo --view chat --screenshot plik.png`) i instalator. Tag `v6.0.0-beta.N` publikuje wydanie z automatycznymi aktualizacjami.
 
 Dane aplikacji: `%LocalAppData%\GibCord6-dane` (sesja zaszyfrowana kluczem konta Windows, pamięć podręczna, ustawienia, dziennik).
-Czcionka Sora: licencja SIL OFL (`src/GibCord.App/Assets/Fonts/OFL.txt`).
+Czcionka Sora: licencja SIL OFL (`src/GibCord.App/Assets/Fonts/OFL.txt`). RNNoise: licencja BSD-3-Clause (`licenses/rnnoise-COPYING.txt` w aplikacji).
