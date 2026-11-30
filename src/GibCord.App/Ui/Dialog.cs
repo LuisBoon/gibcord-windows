@@ -294,6 +294,13 @@ sealed class AppDialog
 static class Dialogs
 {
     /// <summary>Tryb pokazowy (zrzuty w CI): okienko przewinięte na sam dół — nowe ustawienia bywają pod krawędzią.</summary>
+    /// Kilka prób co 0,4 s — okienko wjeżdża z animacją i jego wysokość ustala się dopiero po chwili.
     public static void DemoScrollToEnd(ScrollViewer sv) => sv.Loaded += (_, _) =>
-        sv.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { sv.UpdateLayout(); sv.ChangeView(null, sv.ScrollableHeight, null, true); });
+    {
+        var n = 0;
+        var t = sv.DispatcherQueue.CreateTimer();
+        t.Interval = TimeSpan.FromMilliseconds(400);
+        t.Tick += (_, _) => { sv.UpdateLayout(); sv.ChangeView(null, sv.ScrollableHeight, null, true); if (++n >= 5) t.Stop(); };
+        t.Start();
+    };
 }
