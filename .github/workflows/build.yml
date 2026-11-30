@@ -189,7 +189,9 @@ jobs:
           Get-ChildItem Releases | Format-Table Name, Length
           # 6.8: rnnoise.dll w paczce instalatora (pełna paczka Velopack = to, co trafia na dysk przy instalacji i aktualizacji)
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $full = Get-ChildItem Releases -Filter *-full.nupkg | Select-Object -First 1
+          # tylko paczka TEJ wersji (przy tagu w Releases leży też pobrana poprzednia wersja do aktualizacji przyrostowych)
+          $full = Get-ChildItem Releases -Filter "*-${{ steps.ver.outputs.version }}-full.nupkg" | Select-Object -First 1
+          if (-not $full) { throw 'Brak pełnej paczki tej wersji' }
           $zip = [System.IO.Compression.ZipFile]::OpenRead($full.FullName)
           $rn = $zip.Entries | Where-Object { $_.Name -in 'rnnoise.dll', 'rnnoise-COPYING.txt' } | ForEach-Object { "$($_.FullName) ($($_.Length))" }
           $zip.Dispose()
