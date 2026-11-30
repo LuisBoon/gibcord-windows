@@ -300,7 +300,13 @@ static class Dialogs
         var n = 0;
         var t = sv.DispatcherQueue.CreateTimer();
         t.Interval = TimeSpan.FromMilliseconds(400);
-        t.Tick += (_, _) => { sv.UpdateLayout(); sv.ChangeView(null, sv.ScrollableHeight, null, true); if (++n >= 5) t.Stop(); };
+        t.Tick += (_, _) =>
+        {
+            // ta lista i przewijane rodzice (okienko ma własny ScrollViewer, gdy karta nie mieści się w oknie)
+            for (DependencyObject? e = sv; e is not null; e = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(e))
+                if (e is ScrollViewer s) { s.UpdateLayout(); s.ChangeView(null, s.ScrollableHeight, null, true); }
+            if (++n >= 5) t.Stop();
+        };
         t.Start();
     };
 }
