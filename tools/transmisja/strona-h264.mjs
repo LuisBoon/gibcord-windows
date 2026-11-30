@@ -7,7 +7,7 @@
 //   GC_TEST_URL=http://127.0.0.1:8899 GC_TEST_SCREEN=$PWD dotnet test tests/GibCord.Core.Tests --filter ScreenInteropTests
 import fs from 'node:fs'; import http from 'node:http'; import net from 'node:net'; import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import WebSocket from '/opt/dc/serwer6/tools/node_modules/ws/index.js';
+import { uruchomChromium } from '../cdp-potok.mjs'; // przeglądarka przez potok — bez portu debugowania (przegląd 29.11, pkt 33)
 
 const DIR = process.cwd().replace(/\/?$/, '/');
 const SERVER_DIR = process.env.SERVER_DIR || '/root/gibcord6/do-wdrozenia', WEB_DIR = process.env.WEB_DIR || '/var/www/dc-next';
@@ -51,16 +51,14 @@ web.on('upgrade', (req, sock, head) => {
 web.listen(WEB, '127.0.0.1');
 
 // ── przeglądarka (headless chromium, osobny profil, niski priorytet i limit pamięci) ──
-async function browser(name, port) {
-  const dir = `${DIR}prof-${name}`; fs.rmSync(dir, { recursive: true, force: true });
-  const p = spawn('systemd-run', ['--scope', '-q', '-p', 'MemoryMax=650M', '-p', 'MemorySwapMax=0', '-p', 'CPUWeight=20', 'nice', '-n', '19', 'chromium', '--js-flags=--max-old-space-size=256', '--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--window-size=1100,700', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
-  kids.push(p);
-  let tabs; for (let i = 0; i < 60; i++) { try { tabs = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if (tabs.find(t => t.type === 'page')) break; } catch {} await wait(250); }
-  const ws = new WebSocket(tabs.find(t => t.type === 'page').webSocketDebuggerUrl, { perMessageDeflate: false, maxPayload: 64 * 1024 * 1024 });
-  await new Promise(r => ws.on('open', r));
-  let id = 0; const pend = new Map(), logs = [];
-  ws.on('message', d => { const m = JSON.parse(d); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } else if (m.method === 'Runtime.consoleAPICalled') logs.push(m.params.type + ': ' + m.params.args.map(a => a.value ?? a.description).join(' ')); else if (m.method === 'Runtime.exceptionThrown') logs.push('EXC: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text)); });
-  const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const przegladarki = [];
+async function browser(name) {
+  const pb = await uruchomChromium({ nice: 19, przedrostek: `gc-strona-${name}-`, owijka: ['systemd-run', '--scope', '-q', '-p', 'MemoryMax=650M', '-p', 'MemorySwapMax=0', '-p', 'CPUWeight=20'],
+    argumenty: ['--js-flags=--max-old-space-size=256', '--disable-gpu', '--window-size=1100,700', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+  przegladarki.push(pb);
+  const k = await pb.karta(), logs = [];
+  k.on(m => { if (m.method === 'Runtime.consoleAPICalled') logs.push(m.params.type + ': ' + m.params.args.map(a => a.value ?? a.description).join(' ')); else if (m.method === 'Runtime.exceptionThrown') logs.push('EXC: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text)); });
+  const send = k.send;
   await send('Runtime.enable'); await send('Page.enable');
   return {
     logs,
@@ -95,7 +93,7 @@ try {
     await b.go(W + '/');
     return until(() => b.ev(`!!(typeof S !== 'undefined' && S.me && typeof voiceJoin === 'function' && typeof M === 'object' && M)`), 20000, 'strona ' + n);
   };
-  const bs = await browser('ts', 9341), bv = await browser('tw', 9342);
+  const bs = await browser('ts'), bv = await browser('tw');
   check(await login(bs, 'ts') && await login(bv, 'tw'), 'obie strony zalogowane');
   // nadający: płótno 640×360, 15 kl/s, ruchomy obraz (koder ma co liczyć)
   await bs.ev(`(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 360; const g = c.getContext('2d'); let i = 0;
@@ -144,8 +142,8 @@ try {
 finally {
   fs.writeFileSync(DIR + 'web-end.json', JSON.stringify({ ok, bad }));
   console.log(`\n${ok} OK, ${bad} źle`);
+  for (const pb of przegladarki) await pb.zamknij();
   for (const k of kids) { try { k.kill('SIGKILL'); } catch {} }
-  try { execFileSync('pkill', ['-f', '--', `user-data-dir=${DIR}prof-`]); } catch {}
   web.close();
   setTimeout(() => process.exit(code), 500);
 }
