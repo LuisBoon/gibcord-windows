@@ -35,6 +35,8 @@ jobs:
         run: |
           $msix = Get-ChildItem paczka -Filter 'GibCord-Sklep-*.msix' | Select-Object -First 1
           if (-not $msix) { throw 'Brak paczki GibCord-Sklep-*.msix w artefakcie' }
+          # msstore rozpoznaje projekt WinUI po Package.appxmanifest w katalogu projektu (tak samo kopiuje go „Budowanie” przed paczką)
+          Copy-Item store\Package.appxmanifest src\GibCord.App\Package.appxmanifest
           Write-Host "Paczka: $($msix.Name) ($([math]::Round($msix.Length / 1MB, 1)) MB)"
           msstore reconfigure --tenantId $env:MSSTORE_TENANT_ID --sellerId $env:MSSTORE_SELLER_ID --clientId $env:MSSTORE_CLIENT_ID --clientSecret $env:MSSTORE_CLIENT_SECRET
           if ($LASTEXITCODE -ne 0) { throw 'msstore: logowanie do Partner Center nie wyszło (sprawdź aplikację Entra i rolę Manager)' }
