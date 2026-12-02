@@ -47,6 +47,18 @@ public sealed class GibCordApi : IDisposable
         return Uri.TryCreate(BaseUri, url, out var r) && (r.Scheme == "https" || r.Scheme == "http") ? r : null;
     }
 
+    /// <summary>
+    /// 6.8: obrazki GIF z GIPHY/Tenor wczytujemy przez nasz serwer (/api/gifs/m?u=…, serwer 6.8.2+), żeby te firmy nie widziały
+    /// adresu IP ani pory oglądania. Inne adresy (nasze /uploads) — jak <see cref="Abs"/>.
+    /// </summary>
+    public Uri? GifSrc(string? url)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+        if (System.Text.RegularExpressions.Regex.IsMatch(url, @"^https://(media\d*\.giphy\.com|i\.giphy\.com|media\.tenor\.com)/"))
+            return Abs("/api/gifs/m?u=" + Uri.EscapeDataString(url));
+        return Abs(url);
+    }
+
     async Task<JsonElement> SendRaw(HttpMethod method, string path, HttpContent? content, CancellationToken ct, TimeSpan? timeout = null)
     {
         // „v2:ścieżka” → /api/v2/… (serwer C#: m.in. stan z numerem zdarzeń); reszta przez /api/v1

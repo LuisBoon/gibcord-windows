@@ -147,7 +147,7 @@ public static class Picker
             double w = g.Width ?? 200, h = g.Height ?? 150;
             var tileW = 200.0;
             var tileH = Math.Clamp(tileW * h / Math.Max(1, w), 60, 320);
-            var img = new Image { Source = Images.Get(api.Abs(g.Preview ?? g.Url)), Stretch = Stretch.UniformToFill, Width = tileW, Height = tileH };
+            var img = new Image { Source = Images.Get(api.GifSrc(g.Preview ?? g.Url)), Stretch = Stretch.UniformToFill, Width = tileW, Height = tileH }; // 6.8: GIPHY przez nasz serwer
             var star = new Border
             {
                 Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = U.B("#B0140c24"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,

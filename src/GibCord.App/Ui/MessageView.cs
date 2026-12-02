@@ -333,7 +333,7 @@ public sealed partial class MessageView : Grid
         double w = g.W > 0 ? g.W : 300, h = g.H > 0 ? g.H : 220;
         var k = Math.Min(1, Math.Min(320 / w, 300 / h));
         w = Math.Round(w * k); h = Math.Round(h * k);
-        var url = Api.Abs(g.Url);
+        var url = Api.GifSrc(g.Url); // 6.8: GIPHY/Tenor przez nasz serwer
         var img = new Image { Source = Images.Get(url, 640), Stretch = Stretch.UniformToFill }; // dekodowanie do 640 px: ogromny GIF nie zapcha pamięci
         var b = new Border { CornerRadius = new CornerRadius(10), HorizontalAlignment = HorizontalAlignment.Left, Margin = U.Th(0, 2, 0, 2), Background = U.W(.05), Child = img };
         if (g.W > 0 && g.H > 0) { b.Width = w; b.Height = h; } else { b.MaxWidth = 320; b.MaxHeight = 300; img.Stretch = Stretch.Uniform; }
