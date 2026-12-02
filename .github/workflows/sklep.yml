@@ -1,0 +1,43 @@
+name: Sklep — wyślij wydanie
+# Ręcznie (Actions → „Sklep — wyślij wydanie” → Run workflow albo gh workflow run sklep.yml -f run_id=<numer>):
+# wysyła paczkę MSIX z wybranego przebiegu „Budowanie” (artefakt GibCord-Sklep-msix) do Sklepu Microsoft (Store ID 9PHM6VTR8PWS).
+# Przy zwykłym wydaniu (tag v6.X.Y) robi to samo „Budowanie”; ten przepływ jest na wydania sprzed automatu i na ponowienie po błędzie.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Numer przebiegu „Budowanie” z paczką (artefakt GibCord-Sklep-msix)'
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  sklep:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GibCord-Sklep-msix
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: paczka
+      - uses: microsoft/setup-msstore-cli@v1
+      - name: Wyślij do Sklepu
+        shell: pwsh
+        env:
+          MSSTORE_TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          MSSTORE_SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
+          MSSTORE_CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          MSSTORE_CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+          STORE_ID: 9PHM6VTR8PWS
+        run: |
+          $msix = Get-ChildItem paczka -Filter 'GibCord-Sklep-*.msix' | Select-Object -First 1
+          if (-not $msix) { throw 'Brak paczki GibCord-Sklep-*.msix w artefakcie' }
+          Write-Host "Paczka: $($msix.Name) ($([math]::Round($msix.Length / 1MB, 1)) MB)"
+          msstore reconfigure --tenantId $env:MSSTORE_TENANT_ID --sellerId $env:MSSTORE_SELLER_ID --clientId $env:MSSTORE_CLIENT_ID --clientSecret $env:MSSTORE_CLIENT_SECRET
+          if ($LASTEXITCODE -ne 0) { throw 'msstore: logowanie do Partner Center nie wyszło (sprawdź aplikację Entra i rolę Manager)' }
+          msstore publish src/GibCord.App -i $msix.FullName -id $env:STORE_ID -v
+          if ($LASTEXITCODE -ne 0) { throw 'msstore: wysłanie wersji do Sklepu nie wyszło' }
+          Write-Host "Wysłano do Sklepu: $($msix.Name) → certyfikacja w Partner Center"
