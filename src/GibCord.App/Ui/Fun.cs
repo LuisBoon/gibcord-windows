@@ -26,8 +26,11 @@ static class Fun
             f.Items.Add(M.Item("⭕  Kółko i krzyżyk", "", () => Opponent(v, "ttt")));
             f.Items.Add(M.Item("✊  Kamień, papier, nożyce", "", () => Opponent(v, "rps")));
         }
-        f.Items.Add(new MenuFlyoutSeparator());
-        f.Items.Add(M.Item("🌾  Chmurna Zagroda", "", () => v.Sh.OpenZagroda())); // 6.3
+        if (v.Sh.C.Info?.Has("zagroda") == true) // 6.8.2: gra wyłączona na serwerze — bez pozycji w menu
+        {
+            f.Items.Add(new MenuFlyoutSeparator());
+            f.Items.Add(M.Item("🌾  Chmurna Zagroda", "", () => v.Sh.OpenZagroda())); // 6.3
+        }
         return f;
     }
 
