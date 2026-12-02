@@ -313,3 +313,30 @@ jobs:
             zrzuty-sklep
           retention-days: 30
 
+      # 6.8: wydanie (tag v6.X.Y bez -beta) → paczka sama trafia do Sklepu Microsoft (Store ID 9PHM6VTR8PWS) przez Microsoft Store
+      # Developer CLI. Logowanie: aplikacja Entra „GibCord CI (Sklep)” z rolą Manager w Partner Center (sekrety MSSTORE_*).
+      # Bez kompletu sekretów krok się pomija. Zgłoszenie idzie od razu do certyfikacji (zwykle od kilku godzin do 3 dni).
+      - name: Sklep Microsoft — narzędzie msstore
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-beta')
+        uses: microsoft/setup-msstore-cli@v1
+
+      - name: Sklep Microsoft — nowa wersja
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-beta')
+        shell: pwsh
+        env:
+          MSSTORE_TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          MSSTORE_SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
+          MSSTORE_CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          MSSTORE_CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+          STORE_ID: 9PHM6VTR8PWS
+        run: |
+          if (-not ($env:MSSTORE_TENANT_ID -and $env:MSSTORE_SELLER_ID -and $env:MSSTORE_CLIENT_ID -and $env:MSSTORE_CLIENT_SECRET)) {
+            Write-Host '::notice::Brak sekretów MSSTORE_* — wysyłanie do Sklepu pominięte'; exit 0
+          }
+          $msix = (Resolve-Path "GibCord-Sklep-${{ steps.ver.outputs.msix }}.msix").Path
+          msstore reconfigure --tenantId $env:MSSTORE_TENANT_ID --sellerId $env:MSSTORE_SELLER_ID --clientId $env:MSSTORE_CLIENT_ID --clientSecret $env:MSSTORE_CLIENT_SECRET
+          if ($LASTEXITCODE -ne 0) { throw 'msstore: logowanie do Partner Center nie wyszło (sprawdź aplikację Entra i rolę Manager)' }
+          msstore publish src/GibCord.App -i $msix -id $env:STORE_ID -v
+          if ($LASTEXITCODE -ne 0) { throw 'msstore: wysłanie wersji do Sklepu nie wyszło' }
+          Write-Host "Wysłano do Sklepu: $([IO.Path]::GetFileName($msix)) → certyfikacja w Partner Center"
+
