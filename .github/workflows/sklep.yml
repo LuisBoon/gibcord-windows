@@ -38,6 +38,6 @@ jobs:
           Write-Host "Paczka: $($msix.Name) ($([math]::Round($msix.Length / 1MB, 1)) MB)"
           msstore reconfigure --tenantId $env:MSSTORE_TENANT_ID --sellerId $env:MSSTORE_SELLER_ID --clientId $env:MSSTORE_CLIENT_ID --clientSecret $env:MSSTORE_CLIENT_SECRET
           if ($LASTEXITCODE -ne 0) { throw 'msstore: logowanie do Partner Center nie wyszło (sprawdź aplikację Entra i rolę Manager)' }
-          msstore publish src/GibCord.App -i $msix.FullName -id $env:STORE_ID -v
+          msstore publish src/GibCord.App -i $msix.DirectoryName -id $env:STORE_ID -v   # -i = folder z paczką (tylko ta jedna .msix)
           if ($LASTEXITCODE -ne 0) { throw 'msstore: wysłanie wersji do Sklepu nie wyszło' }
           Write-Host "Wysłano do Sklepu: $($msix.Name) → certyfikacja w Partner Center"

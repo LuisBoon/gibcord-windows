@@ -333,10 +333,13 @@ jobs:
           if (-not ($env:MSSTORE_TENANT_ID -and $env:MSSTORE_SELLER_ID -and $env:MSSTORE_CLIENT_ID -and $env:MSSTORE_CLIENT_SECRET)) {
             Write-Host '::notice::Brak sekretów MSSTORE_* — wysyłanie do Sklepu pominięte'; exit 0
           }
-          $msix = (Resolve-Path "GibCord-Sklep-${{ steps.ver.outputs.msix }}.msix").Path
+          # -i to FOLDER z paczką — osobny, z jedną .msix (w katalogu głównym leży też podpisana testowo test.msix)
+          New-Item -ItemType Directory -Force sklep-wyslij | Out-Null
+          Copy-Item "GibCord-Sklep-${{ steps.ver.outputs.msix }}.msix" sklep-wyslij\
+          $msix = (Resolve-Path "sklep-wyslij\GibCord-Sklep-${{ steps.ver.outputs.msix }}.msix").Path
           msstore reconfigure --tenantId $env:MSSTORE_TENANT_ID --sellerId $env:MSSTORE_SELLER_ID --clientId $env:MSSTORE_CLIENT_ID --clientSecret $env:MSSTORE_CLIENT_SECRET
           if ($LASTEXITCODE -ne 0) { throw 'msstore: logowanie do Partner Center nie wyszło (sprawdź aplikację Entra i rolę Manager)' }
-          msstore publish src/GibCord.App -i $msix -id $env:STORE_ID -v
+          msstore publish src/GibCord.App -i (Split-Path $msix) -id $env:STORE_ID -v
           if ($LASTEXITCODE -ne 0) { throw 'msstore: wysłanie wersji do Sklepu nie wyszło' }
           Write-Host "Wysłano do Sklepu: $([IO.Path]::GetFileName($msix)) → certyfikacja w Partner Center"
 
