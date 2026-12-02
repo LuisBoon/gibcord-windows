@@ -36,17 +36,28 @@ static class PrivacyUi
         await Task.Delay(delayMs);
         if (sh.S.Me.TermsCurrent <= sh.S.Me.Terms) return;
         await M.WaitNoDialog(sh.XamlRoot);
-        var body = U.V(6,
-            U.T("GibCord ma teraz regulamin. W skrócie:", 13.5, null, Theme.Fg, wrap: true),
-            Bullet("bez treści niezgodnych z prawem, nękania, spamu i oszustw,"),
-            Bullet("za to, co piszesz, odpowiadasz Ty; właściciele serwerów moderują swoje serwery,"),
-            Bullet("dane możesz w każdej chwili pobrać, a konto usunąć (Ustawienia → Prywatność i dane),"),
-            Bullet("nie sprzedajemy danych i nie pokazujemy reklam."),
-            U.H(16, Link("Przeczytaj cały regulamin", "https://gibcord.pl/regulamin"), Link("Polityka prywatności", "https://gibcord.pl/prywatnosc")).With(h => h.Margin = U.Th(0, 6, 0, 0)));
+        FrameworkElement Linki() => U.H(16, Link("Przeczytaj cały regulamin", "https://gibcord.pl/regulamin"), Link("Polityka prywatności", "https://gibcord.pl/prywatnosc")).With(h => h.Margin = U.Th(0, 6, 0, 0));
+        // 6.8.1: kto zaakceptował wcześniejszą wersję, dostaje krótki opis zmian (jak na stronie), a nie powitanie regulaminu
+        var zmiana = sh.S.Me.Terms >= 1;
+        var body = zmiana
+            ? U.V(6,
+                U.T($"Zmieniliśmy regulamin (wersja {sh.S.Me.TermsCurrent}). Co nowego:", 13.5, null, Theme.Fg, wrap: true),
+                Bullet("podaliśmy, kto prowadzi GibCorda, i adres do korespondencji,"),
+                Bullet("GibCord jest dla osób, które ukończyły 13 lat; od 13 do 15 lat — za zgodą rodzica lub opiekuna,"),
+                Bullet("przy zakładaniu konta adres e-mail jest wymagany (link potwierdzający, odzyskiwanie hasła),"),
+                Bullet("polityka prywatności dokładniej opisuje usługi innych firm i przekazywanie danych poza EOG."),
+                Linki())
+            : U.V(6,
+                U.T("GibCord ma teraz regulamin. W skrócie:", 13.5, null, Theme.Fg, wrap: true),
+                Bullet("bez treści niezgodnych z prawem, nękania, spamu i oszustw,"),
+                Bullet("za to, co piszesz, odpowiadasz Ty; właściciele serwerów moderują swoje serwery,"),
+                Bullet("dane możesz w każdej chwili pobrać, a konto usunąć (Ustawienia → Prywatność i dane),"),
+                Bullet("nie sprzedajemy danych i nie pokazujemy reklam."),
+                Linki());
         body.MaxWidth = 460;
         var d = new AppDialog
         {
-            Title = "Regulamin GibCorda", Content = body, PrimaryButtonText = "Akceptuję", CloseButtonText = "Później",
+            Title = zmiana ? "Nowa wersja regulaminu" : "Regulamin GibCorda", Content = body, PrimaryButtonText = "Akceptuję", CloseButtonText = "Później",
             DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark, Danger = false, Glyph = "",
         };
         d.PrimaryButtonClick += async (_, e) =>
