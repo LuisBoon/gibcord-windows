@@ -165,7 +165,7 @@ public sealed class VoiceEngine : IAsyncDisposable
         }
         await DisconnectAsync().ConfigureAwait(false);
         _media = media;
-        _bitrate = bitrateKbps <= 0 ? 64 : Math.Clamp(bitrateKbps, 8, 256);
+        _bitrate = bitrateKbps <= 0 ? 64 : Math.Clamp(bitrateKbps, 8, MaxBitrateKbps);
         MyId = long.TryParse(media.Identity, out var me) ? me : 0;
         Muted = muted || deafened;
         Deafened = deafened;
@@ -575,8 +575,13 @@ public sealed class VoiceEngine : IAsyncDisposable
         SetMuted(deafened || Options.Muted);
     }
 
+    /// <summary>6.9: najwyższa jakość dźwięku kanału (kb/s) — tyle pozwala ustawić serwer.</summary>
+    public const int MaxBitrateKbps = 384;
+    /// <summary>6.9: przepływność kamery 720p (b/s).</summary>
+    public const uint CameraHdBitrate = 1_700_000;
+
     /// <summary>Zmiana jakości kanału (kb/s) — działa od następnego połączenia z kanałem.</summary>
-    public void SetBitrate(int kbps) => _bitrate = Math.Clamp(kbps, 8, 256);
+    public void SetBitrate(int kbps) => _bitrate = Math.Clamp(kbps, 8, MaxBitrateKbps);
 
     AudioProcessingModule? Apm()
     {
@@ -835,8 +840,12 @@ public sealed class VoiceEngine : IAsyncDisposable
 
     // ───────────────────────── kamera ─────────────────────────
 
-    /// <summary>Włącza kamerę w rozmowie: zwraca funkcję, do której okno podaje klatki BGRA.</summary>
-    public async Task<Action<byte[], int, int>?> StartCamera(int width, int height)
+    /// <summary>
+    /// Włącza kamerę w rozmowie: zwraca funkcję, do której okno podaje klatki BGRA.
+    /// 6.9: zwykle 1280×720, 30 kl/s, do 1,7 Mb/s z simulcastem (słabsi widzowie dostają mniejszą warstwę); <paramref name="low"/> = jak przed 6.9
+    /// (640×360, 24 kl/s, 600 kb/s, bez simulcastu) — gdy serwer ma zajęte łącze (kanał z maxCamera „360p”).
+    /// </summary>
+    public async Task<Action<byte[], int, int>?> StartCamera(int width, int height, bool low = false)
     {
         var room = _room;
         if (room?.LocalParticipant is not { } lp) return null;
@@ -845,8 +854,8 @@ public sealed class VoiceEngine : IAsyncDisposable
         var track = LocalVideoTrack.Create("camera", src);
         var pub = await lp.PublishTrackAsync(track, new TrackPublishOptions
         {
-            Source = TrackSource.SourceCamera, Simulcast = false,
-            VideoEncoding = new VideoEncodingOptions { MaxBitrate = 600_000, MaxFramerate = 24 },
+            Source = TrackSource.SourceCamera, Simulcast = !low,
+            VideoEncoding = low ? new VideoEncodingOptions { MaxBitrate = 600_000, MaxFramerate = 24 } : new VideoEncodingOptions { MaxBitrate = CameraHdBitrate, MaxFramerate = 30 },
         }).ConfigureAwait(false);
         _camSrc = src; _camTrack = track; _camSid = pub.Sid;
         Raise();

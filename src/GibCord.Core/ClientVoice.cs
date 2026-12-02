@@ -209,14 +209,24 @@ public sealed partial class GibCordClient
         ["sad"] = ("😢", "Smutna trąbka"), ["boing"] = ("🤪", "Boing"), ["ding"] = ("🔔", "Ding"), ["tada"] = ("🎉", "Tadam"),
     };
 
-    void OnSound(long cid, long uid, string url, double volume, long? soundId, string? builtin)
+    /// <summary>6.9: dźwięk z dowolnego mojego serwera (soundboard działa ze wszystkich serwerów, także w rozmowach prywatnych).</summary>
+    Sound? SoundById(long? id)
+    {
+        if (id is null) return null;
+        foreach (var srv in Store.Servers) if (srv.Sounds.Find(x => x.Id == id) is { } f) return f;
+        return null;
+    }
+
+    void OnSound(long cid, long uid, string url, double volume, long? soundId, string? builtin, string? name = null, string? emoji = null)
     {
         string label;
         if (builtin is not null) label = BuiltinSounds.TryGetValue(builtin, out var b) ? b.Emoji + " " + b.Name : "🔊 " + builtin;
         else
         {
-            var snd = Store.ServerOfChannel(cid)?.Sounds.Find(x => x.Id == soundId);
-            label = (string.IsNullOrEmpty(snd?.Emoji) ? "🔊" : snd!.Emoji) + " " + (snd?.Name ?? "dźwięk");
+            // 6.9: dźwięk może być z serwera, na którym mnie nie ma — wtedy nazwa i emoji przychodzą w ramce sound_play
+            var snd = Store.ServerOfChannel(cid)?.Sounds.Find(x => x.Id == soundId) ?? SoundById(soundId);
+            var em = snd?.Emoji is { Length: > 0 } se ? se : emoji is { Length: > 0 } fe ? fe : "🔊";
+            label = em + " " + (snd?.Name ?? (name is { Length: > 0 } ? name : "dźwięk"));
         }
         SoundLabels[uid] = (label, Environment.TickCount64 + 3500);
         if (!Voice.Options.Deafened) SoundPlayed?.Invoke(new SoundPlay(cid, uid, url, Math.Clamp(volume, 0, 1), label));
@@ -292,7 +302,7 @@ public sealed partial class GibCordClient
             }
             case "sound_play":
                 if (d.Long("channelId") is long sc && sc == VoiceChannelId && d.Long("userId") is long su && d.Str("url") is { } surl && !Store.Blocked.Contains(su))
-                    OnSound(sc, su, surl, d.TryGetProperty("volume", out var sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetDouble() : 1, d.Long("soundId"), d.Str("builtin"));
+                    OnSound(sc, su, surl, d.TryGetProperty("volume", out var sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetDouble() : 1, d.Long("soundId"), d.Str("builtin"), d.Str("name"), d.Str("emoji"));
                 return;
             case "call_ring":
                 if (d.Long("channelId") is long rc && d.Long("from") is long from && rc != VoiceChannelId) CallRing?.Invoke(rc, from);

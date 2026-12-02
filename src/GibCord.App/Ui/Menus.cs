@@ -62,8 +62,8 @@ static class ServerMenu
             {
                 try
                 {
-                    var code = await sh.C.Api.CreateInvite(srv.Id);
-                    var link = $"{sh.C.Api.BaseUri.AbsoluteUri.TrimEnd('/')}/i/{code}";
+                    var (code, vanity) = await sh.C.Api.CreateInviteFull(srv.Id);
+                    var link = $"{sh.C.Api.BaseUri.AbsoluteUri.TrimEnd('/')}/i/{vanity ?? code}"; // 6.9: własny link serwera, gdy jest
                     Sidebar.Copy(link);
                     sh.Info("Link z zaproszeniem skopiowany: " + link);
                 }
@@ -252,7 +252,7 @@ static class AddServerDialog
 
     public static async void Show(Shell sh)
     {
-        var code = new TextBox { PlaceholderText = "https://gibcord.pl/i/abc123 albo abc123" };
+        var code = new TextBox { PlaceholderText = "https://gibcord.pl/i/abc123, gibcord.pl/i/serwer-jana albo abc123" };
         var name = new TextBox { PlaceholderText = "np. Ekipa z klasy", MaxLength = 100 };
         var list = new StackPanel { Spacing = 4 };
         var preview = new StackPanel { Spacing = 4 };

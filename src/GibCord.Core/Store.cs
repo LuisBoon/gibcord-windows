@@ -320,7 +320,7 @@ public sealed class Store
     public Emoji? EmojiById(long id)
     {
         foreach (var s in Servers) foreach (var e in s.Emojis) if (e.Id == id) return e;
-        return null;
+        return EmojiCache.Get(id); // 6.9: emoji z serwera, na którym mnie nie ma (z danych wiadomości)
     }
 
     // ── „pisze…” ──
@@ -606,6 +606,7 @@ public sealed class Store
                     foreach (var (k, tw) in Windows)
                         if (k < 0 && tw.Items.Find(x => x.Id == mid) is { } tm) { m = tm; key = k; break; }
                 if (m is null) break;
+                EmojiCache.Learn(e.Prop("emojis").To<List<Emoji>>()); // 6.9: dane własnych emoji z reakcji
                 m.Reactions = e.Prop("reactions").To<List<Reaction>>() ?? [];
                 Raise(ChangeKind.MessageUpdated, mid, key, m);
                 break;

@@ -24,7 +24,7 @@ static partial class Links
 
     [GeneratedRegex(@"https?://[^\s<>]+")]
     private static partial Regex UrlRe();
-    [GeneratedRegex(@"^/i/([A-Za-z0-9]{4,32})/?$")]
+    [GeneratedRegex(@"^/i/([A-Za-z0-9-]{3,32})/?$")] // 6.9: także własny link serwera, np. /i/serwer-jana
     private static partial Regex InviteRe();
 
     /// <summary>Kody zaproszeń z treści (najwyżej 2, jak na stronie).</summary>

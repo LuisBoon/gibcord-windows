@@ -216,6 +216,44 @@ public sealed partial class ServerSettingsPage : Grid
                 try { var code = await Api.CreateInvite(_sid); var link = $"{Api.BaseUri.AbsoluteUri.TrimEnd('/')}/i/{code}"; Sidebar.Copy(link); _sh.Info("Skopiowano: " + link); }
                 catch (Exception ex) { Err(ex); }
             }, 34).With(b => b.HorizontalAlignment = HorizontalAlignment.Left)));
+
+        // 6.9: własny link zaproszenia (np. gibcord.pl/i/serwer-jana) — prawo „Zarządzanie serwerem”, jak cały ten dział
+        var vBase = Api.BaseUri.AbsoluteUri.TrimEnd('/');
+        var vHost = vBase.Replace("https://", "").Replace("http://", "");
+        var vBox = new TextBox { PlaceholderText = "np. serwer-jana", MaxLength = 32, Width = 240 };
+        var vInfo = U.T("Sprawdzam…", 12.5, null, Theme.Mu, wrap: true);
+        string? vCode = null;
+        void VShow(string? code)
+        {
+            vCode = code is { Length: > 0 } ? code : null;
+            vBox.Text = vCode ?? "";
+            vInfo.Text = vCode is null ? "Nie ustawiono. 3–32 znaki: małe litery a–z, cyfry i myślnik." : $"Działa: {vBase}/i/{vCode}";
+        }
+        async Task VLoad()
+        {
+            try { VShow((await Api.GetJson($"servers/{_sid}/vanity")).Str("code")); }
+            catch { vInfo.Text = "Serwer GibCorda nie obsługuje jeszcze własnych linków."; }
+        }
+        _body.Add(Card(Label("Własny link zaproszenia"),
+            U.T("Łatwy do zapamiętania adres zaproszenia. Działa jak zwykłe zaproszenie, a zmienić go albo usunąć możesz w każdej chwili.", 13, null, Theme.Mu, wrap: true),
+            U.H(6, U.T(vHost + "/i/", 13.5, null, Theme.Mu).With(t => t.VerticalAlignment = VerticalAlignment.Center), vBox),
+            vInfo,
+            U.H(8,
+                U.Primary("Zapisz link", async () =>
+                {
+                    await Run(async () => VShow((await Api.PutJson($"servers/{_sid}/vanity", new Dictionary<string, object?> { ["code"] = vBox.Text.Trim() })).Str("code")), "Zapisano własny link");
+                }, 34),
+                U.Ghost("Kopiuj", () =>
+                {
+                    if (vCode is null) { _sh.Info("Najpierw ustaw własny link.", true); return; }
+                    var link = $"{vBase}/i/{vCode}"; Sidebar.Copy(link); _sh.Info("Skopiowano: " + link);
+                }, 34),
+                U.Ghost("Usuń", async () =>
+                {
+                    if (vCode is null) return;
+                    await Run(async () => { await Api.DeleteJson($"servers/{_sid}/vanity"); VShow(null); }, "Własny link usunięty");
+                }, 34))));
+        _ = VLoad();
     }
 
     // ───────────────────────── Szablon ─────────────────────────
@@ -382,9 +420,11 @@ public sealed partial class ServerSettingsPage : Grid
         var ro = new CheckField { Content = "Tylko do czytania (piszą moderatorzy)", IsChecked = c?.Readonly == true };
         var limit = new NumberField { Header = "Limit osób (0 = bez limitu)", Value = c?.UserLimit ?? 0, Minimum = 0, Maximum = 99, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
         var bitrate = new DropField { HorizontalAlignment = HorizontalAlignment.Stretch };
-        var bitVals = new[] { 32, 64, 96, 128 };
-        foreach (var v in bitVals) bitrate.Items.Add($"{v} kb/s" + (v == 64 ? " (zwykła)" : v == 128 ? " (najlepsza)" : ""));
-        bitrate.SelectedIndex = Math.Max(0, Array.IndexOf(bitVals, c?.Bitrate is > 0 ? c.Bitrate : 64));
+        // 6.9: do 384 kb/s; wartość ustawiona gdzie indziej (np. suwakiem na stronie) zostaje na liście, żeby zapis jej nie zmienił
+        var curBr = c?.Bitrate is int cbr && cbr > 0 ? cbr : 64;
+        var bitVals = new[] { 32, 64, 96, 128, 256, 384 }.Append(curBr).Distinct().OrderBy(x => x).ToArray();
+        foreach (var v in bitVals) bitrate.Items.Add($"{v} kb/s" + (v == 64 ? " (zwykła)" : v == 128 ? " (muzyka)" : v == 384 ? " (najwyższa)" : ""));
+        bitrate.SelectedIndex = Math.Max(0, Array.IndexOf(bitVals, curBr));
         var stream = new DropField { HorizontalAlignment = HorizontalAlignment.Stretch };
         var streamVals = new[] { "720p", "1080p", "1440p" };
         foreach (var v in streamVals) stream.Items.Add("Transmisje do " + v);

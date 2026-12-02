@@ -195,6 +195,8 @@ public sealed class Channel
     public int Bitrate { get; set; }
     public int UserLimit { get; set; }
     public string? MaxStream { get; set; }
+    /// <summary>6.9: najwyższa jakość kamery na kanale — „720p” (zwykle) albo „360p” (serwer ma zajęte łącze). null = serwer sprzed 6.9.</summary>
+    public string? MaxCamera { get; set; }
     /// <summary>6.2: moderator wyłączył efekty głosu na tym kanale.</summary>
     public bool FxOff { get; set; }
     public List<PermOverride> Overrides { get; set; } = [];
@@ -221,6 +223,22 @@ public sealed class Emoji
     public string Name { get; set; } = "";
     public string Url { get; set; } = "";
     public bool Animated { get; set; }
+}
+
+/// <summary>
+/// 6.9: emoji znane z wiadomości i reakcji (pole „emojis” od serwera 6.9) — także z serwerów, na których mnie nie ma, i z rozmów prywatnych.
+/// Id emoji jest jedno na cały GibCord, więc pamięć jest wspólna dla aplikacji; <see cref="Store.EmojiById"/> zagląda tu, gdy emoji nie ma
+/// na żadnym moim serwerze. Uzupełnia się sama przy odczycie wiadomości (setter <see cref="Message.Emojis"/>).
+/// </summary>
+public static class EmojiCache
+{
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<long, Emoji> Map = new();
+    public static void Learn(IEnumerable<Emoji>? list)
+    {
+        if (list is null) return;
+        foreach (var e in list) if (e is { Id: > 0 } && !string.IsNullOrEmpty(e.Url)) Map[e.Id] = e;
+    }
+    public static Emoji? Get(long id) => Map.TryGetValue(id, out var e) ? e : null;
 }
 
 public sealed class MyPerms
@@ -511,6 +529,9 @@ public sealed class Message
     public JsonElement Automod { get; set; }
     /// <summary>6.4: wiadomość z mostu — nazwa i awatar osoby z Discorda (autor to konto systemowe „Discord”).</summary>
     public MessageExt? Ext { get; set; }
+    /// <summary>6.9: dane własnych emoji z treści i reakcji (id, nazwa, animowane, adres) — dzięki nim widać emoji z cudzych serwerów.</summary>
+    public List<Emoji>? Emojis { get => _emojis; set { _emojis = value; EmojiCache.Learn(value); } }
+    List<Emoji>? _emojis;
     public string? Nonce { get; set; }
     public string Type { get; set; } = "default";
 

@@ -11,8 +11,8 @@ public static partial class DeepLink
 {
     static readonly (Regex Re, Func<Match, string> Path)[] Rules =
     [
-        (new(@"^i/([A-Za-z0-9]{4,32})$"), m => $"/i/{m.Groups[1].Value}"),
-        (new(@"^(?:zaproszenie|invite)/([A-Za-z0-9]{4,32})$"), m => $"/i/{m.Groups[1].Value}"),
+        (new(@"^i/([A-Za-z0-9-]{3,32})$"), m => $"/i/{m.Groups[1].Value}"), // 6.9: także własny link serwera (z myślnikiem)
+        (new(@"^(?:zaproszenie|invite)/([A-Za-z0-9-]{3,32})$"), m => $"/i/{m.Groups[1].Value}"),
         (new(@"^kanal/(\d{1,12})/(\d{1,12})(?:/(\d{1,15}))?$"), m => $"/kanal/{m.Groups[1].Value}/{m.Groups[2].Value}" + (m.Groups[3].Success ? "/" + m.Groups[3].Value : "")),
         (new(@"^kanal/(\d{1,12})/(\d{1,12})/watek/(\d{1,12})$"), m => $"/kanal/{m.Groups[1].Value}/{m.Groups[2].Value}/watek/{m.Groups[3].Value}"),
         (new(@"^serwer/(\d{1,12})$"), m => $"/serwer/{m.Groups[1].Value}"),

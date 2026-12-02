@@ -114,6 +114,24 @@ public class StoreTests
     }
 
     [Fact]
+    public void EmojiZCudzegoSerweraZDanychWiadomosci()
+    {
+        // 6.9: emoji z serwera, na którym mnie nie ma — dane przychodzą w wiadomości (pole emojis) i w reaction_update
+        var s = Make();
+        Assert.Null(s.EmojiById(900001));
+        var m = Json.Deserialize<Message>("{\"id\":30,\"channelId\":10,\"authorId\":2,\"content\":\"<a:taniec:900001>\",\"emojis\":[{\"id\":900001,\"name\":\"taniec\",\"animated\":true,\"url\":\"/uploads/abc/taniec.gif\"}]}")!;
+        Assert.Single(m.Emojis!);
+        var e = s.EmojiById(900001);
+        Assert.NotNull(e);
+        Assert.True(e!.Animated);
+        Assert.Equal("/uploads/abc/taniec.gif", e.Url);
+        s.SetWindow(10, [Msg(5, 10, 2)], hasOlder: false);
+        s.Apply(Ev("reaction_update", new { messageId = 5, channelId = 10, reactions = new[] { new { emoji = "<:kot:900002>", userIds = new[] { 2 } } }, emojis = new[] { new { id = 900002, name = "kot", animated = false, url = "/uploads/def/kot.png" } } }));
+        Assert.Equal("kot", s.EmojiById(900002)?.Name);
+        Assert.Equal("<:kot:900002>", s.Window(10).Items[0].Reactions[0].Emoji);
+    }
+
+    [Fact]
     public void DrzewoKanalow()
     {
         var s = Make();

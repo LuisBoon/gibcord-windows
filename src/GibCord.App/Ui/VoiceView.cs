@@ -136,7 +136,7 @@ static class VoiceUi
         fly.ShowAt(anchor);
     }
 
-    /// <summary>Przycisk soundboardu: dźwięki wbudowane i serwera, słyszą je wszyscy w rozmowie.</summary>
+    /// <summary>Przycisk soundboardu: dźwięki wbudowane i ze wszystkich moich serwerów (6.9), słyszą je wszyscy w rozmowie.</summary>
     public static Button SoundboardButton(Shell sh, double box)
     {
         var b = U.IconButton("\uE7F5", "Soundboard — puść dźwięk wszystkim w rozmowie", () => { }, box > 40 ? 16 : 15, box);
@@ -175,11 +175,13 @@ static class VoiceUi
             wrap.Children.Add(Snd(emo, name, () => c.PlaySound(null, key)));
         }
         panel.Add(wrap);
-        if (srv is { Sounds.Count: > 0 })
+        // 6.9: dźwięki ze wszystkich moich serwerów (serwer tej rozmowy pierwszy) — działają na każdym kanale i w rozmowach prywatnych
+        var srvs = sh.S.Servers.Where(x => x.Sounds.Count > 0).OrderBy(x => srv is not null && x.Id == srv.Id ? 0 : 1).ToList();
+        foreach (var sv in srvs)
         {
-            panel.Add(U.T(srv.Name.ToUpperInvariant(), 10.5, U.Bold, Theme.Mu2).With(t => t.Margin = U.Th(0, 6, 0, 0)));
+            panel.Add(U.T(sv.Name.ToUpperInvariant(), 10.5, U.Bold, Theme.Mu2).With(t => { t.Margin = U.Th(0, 6, 0, 0); t.TextTrimming = TextTrimming.CharacterEllipsis; }));
             var w2 = new WrapPanel { Spacing = 6 };
-            foreach (var snd in srv.Sounds) { var id = snd.Id; w2.Children.Add(Snd(string.IsNullOrEmpty(snd.Emoji) ? "🔊" : snd.Emoji!, snd.Name, () => c.PlaySound(id, null))); }
+            foreach (var snd in sv.Sounds) { var id = snd.Id; w2.Children.Add(Snd(string.IsNullOrEmpty(snd.Emoji) ? "🔊" : snd.Emoji!, snd.Name, () => c.PlaySound(id, null))); }
             panel.Add(w2);
         }
         panel.Add(U.T("Jeden dźwięk na 2 sekundy. Słyszą go wszyscy w rozmowie (poza wygłuszonymi).", 11, null, Theme.Mu2, wrap: true).With(t => t.Margin = U.Th(0, 6, 0, 0)));

@@ -367,6 +367,12 @@ public sealed class GibCordApi : IDisposable
     // ── serwery, zaproszenia, powiadomienia ──
     public async Task<string> CreateInvite(long serverId, CancellationToken ct = default) =>
         (await Send(HttpMethod.Post, $"servers/{serverId}/invites", ct: ct).ConfigureAwait(false)).Str("code") ?? "";
+    /// <summary>6.9: zaproszenie razem z własnym linkiem serwera (vanity — null, gdy nie ustawiony).</summary>
+    public async Task<(string Code, string? Vanity)> CreateInviteFull(long serverId, CancellationToken ct = default)
+    {
+        var e = await Send(HttpMethod.Post, $"servers/{serverId}/invites", ct: ct).ConfigureAwait(false);
+        return (e.Str("code") ?? "", e.Str("vanity"));
+    }
     public async Task<InviteInfo> GetInvite(string code, CancellationToken ct = default) =>
         (await Send(HttpMethod.Get, "invites/" + Uri.EscapeDataString(code), ct: ct).ConfigureAwait(false)).Prop("server").To<InviteInfo>() ?? throw new ApiException(404, "Zaproszenie nie działa");
     public Task<Server> JoinInvite(string code, CancellationToken ct = default) => Send<Server>(HttpMethod.Post, $"invites/{Uri.EscapeDataString(code)}/join", ct: ct);

@@ -380,7 +380,9 @@ public sealed partial class ServerSettingsPage
         var srv = Srv!;
         Title("Emoji, naklejki i dźwięki");
         var tabs = U.H(6);
-        foreach (var (key, label) in new[] { ("emoji", $"Emoji · {srv.Emojis.Count}/100"), ("stickers", $"Naklejki · {srv.Stickers.Count}/30"), ("sounds", $"Dźwięki · {srv.Sounds.Count}/50") })
+        // 6.9: osobne pule — 250 zwykłych i 250 animowanych emoji, 60 naklejek, 100 dźwięków
+        var anim = srv.Emojis.Count(e => e.Animated);
+        foreach (var (key, label) in new[] { ("emoji", $"Emoji · {srv.Emojis.Count - anim}/250 + {anim}/250"), ("stickers", $"Naklejki · {srv.Stickers.Count}/60"), ("sounds", $"Dźwięki · {srv.Sounds.Count}/100") })
         {
             var on = _exprTab == key;
             var b = new Button { Content = U.T(label, 12.5, U.Bold, on ? Theme.OnAccent : Theme.Fg), Background = on ? Theme.Accent : U.W(.08), BorderThickness = U.Th(0), CornerRadius = new CornerRadius(12), Padding = U.Th(12, 4) };
@@ -395,7 +397,7 @@ public sealed partial class ServerSettingsPage
         {
             "stickers" => (new[] { ".png", ".gif", ".webp" }, "PNG, GIF albo WebP do 2 MB"),
             "sounds" => (new[] { ".mp3", ".ogg", ".wav", ".webm" }, "MP3, OGG, WAV albo WebM do 1 MB i 6 sekund"),
-            _ => (new[] { ".png", ".gif", ".webp", ".jpg", ".jpeg" }, "PNG, GIF, WebP albo JPG do 512 KB"),
+            _ => (new[] { ".png", ".gif", ".webp", ".jpg", ".jpeg" }, "PNG, GIF, WebP albo JPG do 512 KB. Mieści się 250 zwykłych i osobno 250 animowanych. Emoji działają na każdym Twoim serwerze i w rozmowach prywatnych — widzą je wszyscy."),
         };
         var upload = U.Primary("Wybierz plik i dodaj", async () =>
         {
@@ -593,7 +595,7 @@ public sealed partial class ServerSettingsPage
         ["member_timeout"] = "wycisza na czas", ["member_nick"] = "zmienia nick", ["voice_moderate"] = "moderuje głos",
         ["channel_create"] = "tworzy kanał", ["channel_update"] = "zmienia kanał", ["channel_delete"] = "usuwa kanał", ["channel_overrides"] = "zmienia uprawnienia kanału",
         ["channel_overrides_sync"] = "kopiuje uprawnienia z kategorii", ["category_create"] = "tworzy kategorię", ["category_update"] = "zmienia kategorię", ["category_delete"] = "usuwa kategorię",
-        ["category_overrides"] = "zmienia uprawnienia kategorii", ["layout_update"] = "zmienia kolejność kanałów", ["invite_create"] = "tworzy zaproszenie",
+        ["category_overrides"] = "zmienia uprawnienia kategorii", ["layout_update"] = "zmienia kolejność kanałów", ["invite_create"] = "tworzy zaproszenie", ["vanity_set"] = "ustawia własny link zaproszenia", ["vanity_remove"] = "usuwa własny link zaproszenia",
         ["message_delete"] = "usuwa cudzą wiadomość", ["message_pin"] = "przypina wiadomość", ["message_unpin"] = "odpina wiadomość",
         ["event_create"] = "tworzy wydarzenie", ["event_update"] = "zmienia wydarzenie", ["event_cancel"] = "odwołuje wydarzenie", ["event_delete"] = "usuwa wydarzenie",
         ["emoji_create"] = "dodaje emoji", ["emoji_update"] = "zmienia emoji", ["emoji_delete"] = "usuwa emoji", ["sticker_create"] = "dodaje naklejkę", ["sticker_update"] = "zmienia naklejkę",
