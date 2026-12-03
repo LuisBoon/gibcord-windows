@@ -77,7 +77,8 @@ public sealed record NamePaint(IReadOnlyList<(double At, string Hex)> Stops, str
         if (cols is null) return null; // sama czcionka
         string a = FitH(cols[0]), b = FitH(cols[^1]);
         if (st.Fx == "polysk") return new([(0, a), (.34, b), (.5, Fit(Rgb.Hex(b).Mix(ink, .72))), (.66, b), (1, a)], null, "polysk");
-        if (st.Fx == "neon") return new(a == b ? [(0, a)] : [(0, a), (1, b)], b, "none");
+        // na jasnym tle litery są przyciemnione, ale poświata zostaje w wybranym kolorze — przyciemniona wyglądała jak brudna plama
+        if (st.Fx == "neon") return new(a == b ? [(0, a)] : [(0, a), (1, b)], light ? Rgb.Hex(cols[^1]).ToString() : b, "none");
         return new(a == b ? [(0, a)] : [(0, a), (1, b)], null, "none");
     }
 }

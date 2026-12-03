@@ -203,6 +203,14 @@ public class Look691Tests
     }
 
     [Fact]
+    public void PoswiataNeonuNaJasnymTleZostajeWWybranymKolorze()
+    {
+        var p = NamePaint.Of(new NameStyle("pixel", ["#9ee05a", "#7cc7ff"], "neon"), "#ffb98f", Themes.Of("light").Surf)!;
+        Assert.Equal("#7cc7ff", p.Glow);
+        Assert.NotEqual("#7cc7ff", p.Stops[^1].Hex); // same litery są przyciemnione, żeby były czytelne
+    }
+
+    [Fact]
     public void KolorCzytelnyZostajeBezZmian()
     {
         var p = NamePaint.Of(new NameStyle("default", ["#ffb98f", "#9ee05a"]), null, Themes.Of("glass").Surf)!;
