@@ -34,7 +34,7 @@ public sealed class TitleBarView : Grid
         _fwd = U.IconButton("", "Dalej (Alt+→)", () => _w.CurrentShell?.Forward(), 12, 28);
         this.Add(U.H(2, _back, _fwd).With(p => p.Margin = U.Th(24, 0, 0, 0)).At(0, 1));
 
-        var hint = U.Box(U.T("Ctrl K", 10.5, null, Theme.Mu), U.W(.12), 5, U.Th(5, 1));
+        var hint = U.Box(U.T("Ctrl K", 10.5, null, Theme.Mu), Theme.InputLine, 5, U.Th(5, 1));
         var inner = new Grid().Cols("auto", "*", "auto").Add(
             U.I("", 12, Theme.Mu).At(0, 0),
             U.T("Szukaj albo przejdź do…", 12, null, Theme.Mu).With(t => t.Margin = U.Th(8, 0, 0, 0)).At(0, 1),

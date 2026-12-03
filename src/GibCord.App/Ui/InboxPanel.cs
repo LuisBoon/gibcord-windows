@@ -64,7 +64,7 @@ public sealed class InboxPanel : Grid, IDisposable
     FrameworkElement Card(InboxItem it)
     {
         var srv = S.ServerOfChannel(it.ChannelId);
-        var top = U.H(8, U.T(S.NameOf(it.AuthorId, srv), 13, U.Bold, U.B(S.NameColor(it.AuthorId, srv))), U.T(Format.When(it.At), 11, null, Theme.Mu2),
+        var top = U.H(8, U.T(S.NameOf(it.AuthorId, srv), 13, U.Bold, Theme.Readable(S.NameColor(it.AuthorId, srv))), U.T(Format.When(it.At), 11, null, Theme.Mu2),
             !it.Seen && _tab == "mentions" ? new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = Theme.Red } : null);
         var body = U.V(3, U.T(it.Where, 11, U.Bold, Theme.Mu2), top, U.T(string.IsNullOrWhiteSpace(it.Text) ? "(załącznik)" : it.Text, 13, null, Theme.Fg, wrap: true),
             _tab == "reminders" ? U.T("⏰ " + Format.When(it.Due), 12, U.Semi, Theme.Yellow) : null);

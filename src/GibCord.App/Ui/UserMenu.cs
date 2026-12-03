@@ -33,6 +33,18 @@ static class UserMenu
         }
         if (chat is not null) f.Items.Add(M.Item("Wspomnij", GAt, () => chat!.InsertMention(uid)));
         f.Items.Add(M.Item("Kopiuj nazwę użytkownika", GCopy, () => { Sidebar.Copy("@" + (u?.Username ?? "")); sh.Info("Skopiowano @" + u?.Username); }));
+        // 6.9.1: pełny profil na serwerze (mój) albo czyszczenie cudzego opisu i banera
+        if (srv is not null && sh.C.Feature("serverProfiles"))
+        {
+            if (me) f.Items.Add(M.Item("Mój profil na tym serwerze", GProfile, () => ServerProfile.Show(sh, srv)));
+            else if (s.CanServer(srv, Perm.ManageNicknames) && s.MemberOf(srv, uid) is { } pm && (pm.Bio ?? pm.Pronouns ?? pm.Banner ?? pm.BannerColor) is not null)
+                f.Items.Add(M.Item("Wyczyść opis i baner na serwerze", GTag, async () =>
+                {
+                    var n = s.NameOf(uid, srv);
+                    if (!await M.Confirm(sh, $"Wyczyścić profil {n}?", $"Znikną opis, zaimki i baner ustawione na {srv.Name}. Wróci to, co {n} ma w profilu ogólnym. Wpis trafi do dziennika serwera.", "Wyczyść")) return;
+                    Do(sh, async () => s.PutMember(srv.Id, await sh.C.Api.ClearMemberProfile(srv.Id, uid)), "Wyczyszczono opis i baner");
+                }, danger: true));
+        }
         if (srv is not null && (me || s.CanServer(srv, Perm.ManageNicknames)))
             f.Items.Add(M.Item(me ? "Zmień swój nick na tym serwerze" : "Zmień nick", GTag, () => NickDialog(sh, srv, uid)));
 
@@ -138,7 +150,7 @@ static class UserMenu
         var d = new AppDialog
         {
             Title = $"Zbanować {name}?", Content = U.V(10, U.T("Wyrzuci tę osobę i zablokuje jej powrót na serwer.", 13, null, Theme.Mu, wrap: true), reason, del),
-            PrimaryButtonText = "Zbanuj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Close, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = "Zbanuj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Close, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         var hours = del.SelectedIndex switch { 1 => 1, 2 => 24, 3 => 168, _ => 0 };
@@ -153,7 +165,7 @@ static class UserMenu
         var d = new AppDialog
         {
             Title = me ? $"Twój nick na {srv.Name}" : $"Nick: {sh.S.U(uid)?.Name}", Content = U.V(8, U.T("Pusty = zwykła nazwa.", 12.5, null, Theme.Mu), box),
-            PrimaryButtonText = "Zapisz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = "Zapisz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary || box.Text.Trim() == cur) return;
         Do(sh, () => sh.C.Api.SetNick(srv.Id, me ? 0 : uid, box.Text), "Nick zapisany");
@@ -173,7 +185,7 @@ static class UserMenu
         {
             Title = "Zgłoś wiadomość",
             Content = U.V(10, snap, radios, note, U.T(srv is not null ? "Zgłoszenie zobaczą moderatorzy tego serwera i właściciele GibCorda." : "Zgłoszenie z rozmowy prywatnej zobaczą tylko właściciele GibCorda — tylko tę jedną wiadomość.", 11.5, null, Theme.Mu2, wrap: true)),
-            PrimaryButtonText = "Wyślij zgłoszenie", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = "Wyślij zgłoszenie", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         var reason = reasons[Math.Max(0, radios.SelectedIndex)].Item1;

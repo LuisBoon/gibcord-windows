@@ -21,7 +21,8 @@ public sealed class AdminActivity : StackPanel
     int _ver;
 
     static readonly System.Globalization.CultureInfo Pl = new("pl-PL");
-    static readonly Brush OnBrush = U.B("#ffaa78"), BgBrush = U.B("#66ffaa78"), ReleaseBrush = U.B("#7cc7ff"), UpdateBrush = U.B("#6fe3a5"), NowBrush = U.W(.6);
+    static readonly Brush OnBrush = U.B("#ffaa78"), BgBrush = U.B("#66ffaa78"), ReleaseBrush = U.B("#7cc7ff"), UpdateBrush = U.B("#6fe3a5");
+    static Brush NowBrush => U.W(.6);
 
     Store S => _sh.S;
 
@@ -270,7 +271,7 @@ public sealed class AdminActivity : StackPanel
     {
         var body = new StackPanel { Spacing = 12, Width = 560 };
         body.Children.Add(U.T("Wczytywanie…", 13, null, Theme.Mu));
-        var d = new AppDialog { Title = "Karta osoby", Content = new ScrollViewer { Content = body, MaxHeight = 560 }, CloseButtonText = "Zamknij", XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark };
+        var d = new AppDialog { Title = "Karta osoby", Content = new ScrollViewer { Content = body, MaxHeight = 560 }, CloseButtonText = "Zamknij", XamlRoot = XamlRoot, RequestedTheme = Theme.El };
         d.Resources["ContentDialogMaxWidth"] = 680.0;
         _ = Fill();
         await M.WaitNoDialog(XamlRoot);

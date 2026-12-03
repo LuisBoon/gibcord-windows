@@ -83,6 +83,9 @@ jobs:
         run: |
           # 6.8: tłumienie szumów AI musi być w aplikacji (instalator bierze ten katalog)
           foreach ($f in 'rnnoise.dll', 'licenses\rnnoise-COPYING.txt') { if (-not (Test-Path (Join-Path publish $f))) { throw "W aplikacji nie ma $f" } }
+          # 6.9.1: czcionki nicków (z licencjami OFL) i ikony aplikacji
+          foreach ($f in 'Fredoka.ttf', 'Fredoka-OFL.txt', 'PixelifySans.ttf', 'PixelifySans-OFL.txt', 'PatrickHand.ttf', 'PatrickHand-OFL.txt', 'Nunito.ttf', 'Nunito-OFL.txt') { if (-not (Test-Path "publish\Assets\Fonts\$f")) { throw "W aplikacji nie ma czcionki $f" } }
+          foreach ($f in 'morska', 'zielona', 'szara', 'fioletowa', 'zlota') { foreach ($k in '.ico', '-nowe.ico', '.png') { if (-not (Test-Path "publish\Assets\Ikony\$f$k")) { throw "W aplikacji nie ma ikony $f$k" } } }
           Write-Host ("rnnoise.dll w aplikacji: {0:N0} KB" -f ((Get-Item publish\rnnoise.dll).Length / 1KB))
           $s = (Get-ChildItem publish -Recurse | Measure-Object Length -Sum).Sum
           Write-Host ("Aplikacja: {0:N1} MB, plików: {1}" -f ($s / 1MB), (Get-ChildItem publish -Recurse -File).Count)
@@ -123,6 +126,30 @@ jobs:
             Where-Object { $_.ProviderName -in 'Application Error','.NET Runtime','Windows Error Reporting' } | Select-Object -First 6 |
             ForEach-Object { Write-Host "[$($_.ProviderName)] $($_.Message)"; Write-Host '' }
 
+      # 6.9.1 część 2 (wygląd): nowe ekrany na przykładowych osobach oraz te same ekrany w jasnych i nowych motywach (czytelność tekstu).
+      # --motyw działa tylko w tym uruchomieniu, bez zapisu. Osobny krok, żeby kłopot ze zrzutem nie zatrzymał wydania.
+      - name: Zrzuty ekranu 6.9.1 (wygląd i jasne motywy)
+        timeout-minutes: 12
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force zrzuty | Out-Null
+          function Zrzut($nazwa, $argi) {
+            $out = Join-Path $pwd "zrzuty\$nazwa.png"
+            $p = Start-Process -FilePath publish\GibCord.exe -ArgumentList (@('--demo') + $argi + @('--screenshot', "`"$out`"")) -PassThru
+            if (-not $p.WaitForExit(45000)) { $p.Kill(); Write-Host "::warning::Zrzut ${nazwa} - przekroczony czas" }
+            if (Test-Path $out) { Write-Host "OK $nazwa" } else { Write-Host "::warning::Brak zrzutu ${nazwa} (kod $($p.ExitCode))" }
+          }
+          foreach ($v in 'nicki','glos691','wejscie','wejsciewybor','motywy','profilserwer','kartaserwer') { Zrzut "691-$v" @('--motyw','glass','--view',$v) }
+          foreach ($v in 'nicki','dm','friends','glos691','kartaserwer','motywy','profilserwer','srvroles','glos','login') { Zrzut "691-light-$v" @('--motyw','light','--view',$v) }
+          foreach ($m in 'lod','brzoskwinia') { foreach ($v in 'nicki','motywy','glos691') { Zrzut "691-$m-$v" @('--motyw',$m,'--view',$v) } }
+          foreach ($v in 'watch','stage','kalambury','emoji','confirm','menu','tray','calendar','files','help') { Zrzut "691-light-$v" @('--motyw','light','--view',$v) }
+          foreach ($m in 'ocean','grafit','neon','zachod','bursztyn') { Zrzut "691-$m-nicki" @('--motyw',$m,'--view','nicki') }
+          Zrzut '691-wlasny-nicki' @('--motyw','custom','--kolory','#ff6b6b,#101828','--view','nicki')
+          Zrzut '691-wlasny-jasny-nicki' @('--motyw','custom','--kolory','#0f766e,#dfe7d8','--view','nicki')
+          $log = Join-Path $env:LOCALAPPDATA 'GibCord6-dane\dziennik.txt'
+          if (Test-Path $log) { Copy-Item $log zrzuty\dziennik-691.txt -Force; Get-Content $log -Encoding utf8 -Tail 400 | Where-Object { $_ -match 'Błąd|Nieobsłużony|Styl nicku|Motyw|Ikona|Super reakcja|Połysk|nie da się narysować' } | Select-Object -Last 40 }
+
       # oszczędzanie (6.4.2): ile GibCord zajmuje w różnych stanach okna (runner nie ma karty graficznej — rysowanie okna idzie
       # na procesorze, więc procent dla widocznego okna jest zawyżony; pamięć i stany bez rysowania są miarodajne).
       # „gra” = grasz, okno widać obok; „zasłonięte” = gra na pełnym ekranie przykrywa okno; „schowane” = okno w zasobniku
@@ -134,6 +161,7 @@ jobs:
           $rows = @()
           $cases = @(
             @{ n = 'okno: czat'; a = @('--demo','--view','chat','--pomiar','okno') },
+            @{ n = 'okno: nicki z efektami (6.9.1)'; a = @('--demo','--motyw','glass','--view','nicki','--motion','--pomiar','okno') },
             @{ n = 'okno: rozmowa'; a = @('--demo','--view','voice','--motion','--pomiar','okno') },
             @{ n = 'gra: rozmowa'; a = @('--demo','--view','voice','--motion','--pomiar','gra') },
             @{ n = 'zasłonięte: rozmowa'; a = @('--demo','--view','voice','--motion','--pomiar','zasloniete') },

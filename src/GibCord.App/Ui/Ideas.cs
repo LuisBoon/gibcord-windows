@@ -78,7 +78,7 @@ public sealed class IdeasView : Grid, IDisposable
         catch (Exception ex) { _list.Children.Clear(); _list.Add(U.T(GibCordClient.Friendly(ex), 13, null, Theme.Red, wrap: true)); }
     }
 
-    FrameworkElement StatusChip(string st) => Status.TryGetValue(st, out var x) ? U.Box(U.T(x.Label, 10.5, U.Bold, Theme.OnAccent), U.B(x.Color), 6, U.Th(6, 1)) : U.T(st, 11);
+    FrameworkElement StatusChip(string st) => Status.TryGetValue(st, out var x) ? U.Box(U.T(x.Label, 10.5, U.Bold, Theme.OnColor), U.B(x.Color), 6, U.Th(6, 1)) : U.T(st, 11);
 
     FrameworkElement Card(JsonElement i)
     {
@@ -150,7 +150,7 @@ public sealed class IdeasView : Grid, IDisposable
         d = new AppDialog
         {
             Title = "Pomysł", Content = new ScrollViewer { Content = panel, MaxHeight = 560 }, CloseButtonText = "Zamknij",
-            PrimaryButtonText = r.Bool("canComment") == true ? "Wyślij komentarz" : "", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = r.Bool("canComment") == true ? "Wyślij komentarz" : "", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         var res = await d.ShowAsync();
         if (after is not null) { await after(); return; }
@@ -169,7 +169,7 @@ public sealed class IdeasView : Grid, IDisposable
         var d = new AppDialog
         {
             Title = i is null ? "💡 Nowy pomysł" : "Edytuj pomysł", Content = U.V(8, title, body).With(p => p.Width = 460),
-            PrimaryButtonText = i is null ? "Dodaj" : "Zapisz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = i is null ? "Dodaj" : "Zapisz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         try

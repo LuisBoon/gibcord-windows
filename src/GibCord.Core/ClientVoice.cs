@@ -233,6 +233,32 @@ public sealed partial class GibCordClient
         VoiceChanged?.Invoke();
     }
 
+    // ── 6.9.1: dźwięk wejścia ──
+
+    /// <summary>Moje dźwięki wejścia (null = jeszcze nie pobrane); zmiana z innego urządzenia przychodzi ramką entrance_update.</summary>
+    public EntranceInfo? Entrance { get; private set; }
+    public event Action? EntranceChanged;
+    /// <summary>Czyjś dźwięk wejścia do odtworzenia w mojej rozmowie.</summary>
+    public event Action<EntrancePlay>? EntrancePlayed;
+    /// <summary>Wyciszone cudze dźwięki wejścia (ustawienie konta, wspólne ze stroną).</summary>
+    public bool EntranceMuted => Store.Me.Settings.Bool("entranceMute") == true;
+
+    public void SetEntrance(EntranceInfo? e) { Entrance = e; EntranceChanged?.Invoke(); }
+    public Sound? SoundOf(long id) => SoundById(id);
+
+    void OnEntrance(JsonElement d)
+    {
+        long cid = d.Long("channelId") ?? 0, uid = d.Long("userId") ?? 0;
+        var url = d.Str("url");
+        var (label, sound) = EntranceRules.Decide(cid, VoiceChannelId, uid, Store.Me.Id, url, EntranceMuted, Voice.Options.UserMuted.Contains(uid), Store.Blocked.Contains(uid), Voice.Options.Deafened);
+        if (!label) return;
+        var text = EntranceInfo.PlayLabel(d.Str("name"));
+        SoundLabels[uid] = (text, Environment.TickCount64 + 3500);
+        var vol = d.Prop("volume") is { ValueKind: JsonValueKind.Number } v ? v.GetDouble() : 1;
+        if (sound) EntrancePlayed?.Invoke(new EntrancePlay(cid, uid, url!, Math.Clamp(vol, 0, 1), EntranceRules.Clamp(d.Long("maxMs")), text));
+        VoiceChanged?.Invoke();
+    }
+
     void OnVoiceEvent(GatewayEvent ev)
     {
         var d = ev.Data;
@@ -303,6 +329,12 @@ public sealed partial class GibCordClient
             case "sound_play":
                 if (d.Long("channelId") is long sc && sc == VoiceChannelId && d.Long("userId") is long su && d.Str("url") is { } surl && !Store.Blocked.Contains(su))
                     OnSound(sc, su, surl, d.TryGetProperty("volume", out var sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetDouble() : 1, d.Long("soundId"), d.Str("builtin"), d.Str("name"), d.Str("emoji"));
+                return;
+            case "entrance_play": // 6.9.1
+                OnEntrance(d);
+                return;
+            case "entrance_update":
+                SetEntrance(d.To<EntranceInfo>());
                 return;
             case "call_ring":
                 if (d.Long("channelId") is long rc && d.Long("from") is long from && rc != VoiceChannelId) CallRing?.Invoke(rc, from);

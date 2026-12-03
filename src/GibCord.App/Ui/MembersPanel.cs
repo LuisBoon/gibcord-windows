@@ -69,8 +69,8 @@ public sealed class MembersPanel : Grid
         {
             var u = s.U(id);
             var av = new Avatar(32, true) { ShowDecor = true }.Set(s, _sh.C.Api, id, srv, true);
-            var name = U.H(5, U.T(s.NameOf(id, srv), 13.5, U.Semi, U.B(s.NameColor(id, srv))));
-            if (u?.Staff == true) name.Add(U.Box(U.T("GC", 8.5, U.Bold, Theme.OnAccent), U.B("#f2a93b"), 4, U.Th(3, 0)));
+            var name = U.H(5, NameView.Of(s, id, srv, s.NameOf(id, srv), 13.5, U.Semi));
+            if (u?.Staff == true) name.Add(U.Box(U.T("GC", 8.5, U.Bold, Theme.OnColor), U.B("#f2a93b"), 4, U.Th(3, 0)));
             if (srv?.OwnerId == id) name.Add(U.T("👑", 11).With(t => t.Tip("Właściciel serwera")));
             if (u?.BirthdayToday == true) name.Add(U.T("🎂", 11).With(t => t.Tip("Dziś ma urodziny!")));
             if (s.Notes.TryGetValue(id, out var note)) name.Add(U.I("\uE70B", 11, Theme.Accent).With(t => t.Tip("Twoja notatka: " + (note.Length > 120 ? note[..120] + "…" : note))));
@@ -109,9 +109,9 @@ public sealed class MembersPanel : Grid
         _list.Children.Add(av);
         var body = U.V(10);
         body.Padding = U.Th(16, 8, 16, 0);
-        body.Add(U.T(o.Name, 19, U.Bold, wrap: true), U.T("@" + o.Username + (string.IsNullOrEmpty(o.Pronouns) ? "" : " · " + o.Pronouns), 12.5, null, Theme.Mu).With(t => t.Margin = U.Th(0, -8, 0, 0)));
+        body.Add(s.NameStyleOf(o.Id, null) is { } ost ? NameView.Make(o.Name, 19, U.Bold, ost, s.NameColor(o.Id, null), Theme.Fg) : U.T(o.Name, 19, U.Bold, wrap: true), U.T("@" + o.Username + (string.IsNullOrEmpty(o.Pronouns) ? "" : " · " + o.Pronouns), 12.5, null, Theme.Mu).With(t => t.Margin = U.Th(0, -8, 0, 0)));
         if (!string.IsNullOrEmpty(o.CustomStatus)) body.Add(U.T(o.CustomStatus!, 13, null, Theme.Fg, wrap: true));
-        Border Card(string label, UIElement content) => U.Box(U.V(6, U.T(label.ToUpperInvariant(), 10.5, U.Bold, Theme.Mu2), content), U.B("#4D0A0618"), 12, U.Th(12, 10));
+        Border Card(string label, UIElement content) => U.Box(U.V(6, U.T(label.ToUpperInvariant(), 10.5, U.Bold, Theme.Mu2), content), Theme.Card, 12, U.Th(12, 10));
         if (o.Activity is { Type: "spotify" } a)
         {
             var art = a.Image is { } img && Uri.TryCreate(img, UriKind.Absolute, out var iu) ? new Image { Source = Images.Get(iu, 112), Width = 48, Height = 48 } : null;

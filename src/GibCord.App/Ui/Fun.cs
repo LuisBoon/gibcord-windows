@@ -43,7 +43,7 @@ static class Fun
     static AppDialog Dialog(ChatView v, string title, UIElement content, string ok) => new()
     {
         Title = title, Content = content, PrimaryButtonText = ok, CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary,
-        XamlRoot = v.XamlRoot, RequestedTheme = ElementTheme.Dark,
+        XamlRoot = v.XamlRoot, RequestedTheme = Theme.El,
     };
 
     static async void DiceDialog(ChatView v)
@@ -94,7 +94,7 @@ static class Fun
         d = new AppDialog
         {
             Title = kind == "ttt" ? "⭕ Kółko i krzyżyk — z kim?" : "✊ Kamień, papier, nożyce — z kim?",
-            Content = U.V(8, search, new ScrollViewer { Content = list, MaxHeight = 320 }), CloseButtonText = "Anuluj", XamlRoot = v.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            Content = U.V(8, search, new ScrollViewer { Content = list, MaxHeight = 320 }), CloseButtonText = "Anuluj", XamlRoot = v.XamlRoot, RequestedTheme = Theme.El,
         };
         await d.ShowAsync();
     }

@@ -101,7 +101,7 @@ public sealed partial class SettingsPage : Grid
             case "notify": Notify(); break;
             case "app": AppSection(); break;
             case "bots": Bots(); break;
-            default: Profile(); break;
+            default: ProfileSection(); break;
         }
     }
 
@@ -198,7 +198,7 @@ public sealed partial class SettingsPage : Grid
     AppDialog Dialog(string title, UIElement content, string ok) => new()
     {
         Title = title, Content = new ScrollViewer { Content = content, MaxHeight = 560 }, PrimaryButtonText = ok, CloseButtonText = "Anuluj",
-        DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+        DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
     };
 
     async void NewBot()
@@ -297,7 +297,7 @@ public sealed partial class SettingsPage : Grid
                 var d = new AppDialog
                 {
                     Title = "Dodaj grę", Content = U.V(8, U.T($"Gdy działa {exe}, inni zobaczą przy Twoim nicku:", 13, null, Theme.Mu, wrap: true), box),
-                    PrimaryButtonText = "Dodaj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+                    PrimaryButtonText = "Dodaj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
                 };
                 if (await d.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(box.Text)) return;
                 App.Prefs.MyGames[exe] = box.Text.Trim();
@@ -393,7 +393,7 @@ public sealed partial class SettingsPage : Grid
         var showAge = new CheckField { Content = "Pokazuj mój wiek", IsChecked = me.BirthdayShowAge };
         // 6.4: wygląd profilu (ramka, efekt, kolory, wizytówka) — szkic do zapisu razem z resztą
         var lookHead = U.T("WYGLĄD PROFILU", 12, U.Bold, Theme.Accent).With(t => t.Margin = U.Th(0, 10, 0, 0));
-        var look = new LookDraft { Decor = me.Decor, Fx = me.ProfileFx, Theme = ProfileLook.ValidTheme(me.ProfileTheme) ? [.. me.ProfileTheme!] : null, Showcase = me.Showcase?.ToList() ?? [] };
+        var look = new LookDraft { Decor = me.Decor, Fx = me.ProfileFx, Theme = ProfileLook.ValidTheme(me.ProfileTheme) ? [.. me.ProfileTheme!] : null, Showcase = me.Showcase?.ToList() ?? [], Name = me.NameStyle is { IsPlain: false } ns0 ? ns0 : null };
         var previewHost = _sh.ActualWidth > 1150 || Options.Demo ? new ContentControl() : null; // podgląd obok tylko w szerokim oknie — w wąskim formularz ma całe miejsce
         void RefreshPreview(bool fx)
         {
@@ -421,6 +421,7 @@ public sealed partial class SettingsPage : Grid
                     var sc = look.Showcase.Select(t => Json.Serialize(t.ToPatch())).ToList();
                     if (!sc.SequenceEqual((cur.Showcase ?? []).Select(t => Json.Serialize(t.ToPatch())))) body["showcase"] = look.Showcase.Select(t => t.ToPatch()).ToList();
                 }
+                if (_sh.C.Feature("nameStyles") && !NameStyle.Same(look.Name, S.Me.NameStyle is { IsPlain: false } ns1 ? ns1 : null)) body["nameStyle"] = look.Name?.ToPatch(); // 6.9.1
                 var u = await Api.PatchMe(body);
                 S.Apply(new GatewayEvent("user_update", System.Text.Json.JsonSerializer.SerializeToElement(new { user = u }, Json.Options)));
                 Ok("Profil zapisany");
@@ -429,12 +430,17 @@ public sealed partial class SettingsPage : Grid
             catch (Exception ex) { Err(ex); }
         }, 42).With(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Width = 200; });
 
+        // 6.9.1 (2C): czcionka, kolory i efekt nicku
+        Action redrawName = () => { };
+        var nameCard = _sh.C.Feature("nameStyles") ? Card(Label("Styl nicku"), U.T("Widać go w czacie, na liście osób, na karcie profilu i w rozmowach. Wygrywa z kolorem roli, chyba że serwer wyłączył style.", 12, null, Theme.Mu2, wrap: true),
+            NameStyleEditor.Build(look.Name, inherit: false, () => display.Text.Trim() is { Length: > 0 } dn ? dn : me.Username, () => color ?? Store.ColorOfUser(me), v => { look.Name = v; RefreshPreview(false); }, out redrawName)) : null;
         var form = U.V(10,
             Card(Label("Awatar"), U.H(14, new Avatar(72).Set(S, Api, me.Id), U.V(8,
                 U.Ghost("Zmień awatar", () => UploadImage("me/avatar", "Awatar zmieniony"), 34),
                 U.T("PNG, JPG, GIF (animowany) albo WebP, do 10 MB.", 11.5, null, Theme.Mu2, wrap: true)))),
             Card(Label("Nazwa wyświetlana"), display, Label("Zaimki"), pronouns, Label("O mnie"), bio, bioCount),
             Card(Label("Kolor nazwy (gdy rola nie nadaje koloru)"), colorBox),
+            nameCard,
             Card(Label("Baner"), bannerBox, U.H(8,
                 U.Ghost("Wgraj obraz albo GIF", () => UploadImage("me/banner", "Baner zmieniony"), 34),
                 me.BannerImage is not null ? U.Ghost("Usuń obraz", async () =>
@@ -447,7 +453,7 @@ public sealed partial class SettingsPage : Grid
             _sh.C.Info?.Has("profile2") == false && !_sh.C.Offline ? null : lookHead,
             _sh.C.Info?.Has("profile2") == false && !_sh.C.Offline ? null : LookCards(look, me, RefreshPreview),
             save);
-        display.TextChanged += (_, _) => RefreshPreview(false);
+        display.TextChanged += (_, _) => { RefreshPreview(false); redrawName(); };
         if (DemoScrollLook)
         {
             // zrzut CI: od razu przewinięte do wyglądu profilu
@@ -587,7 +593,7 @@ public sealed partial class SettingsPage : Grid
     async void MfaEnable()
     {
         var pass = new PasswordBox { PlaceholderText = "Twoje hasło" };
-        var d1 = new AppDialog { Title = "Włącz logowanie dwuetapowe", Content = U.V(8, U.T("Najpierw potwierdź, że to Ty.", 13, null, Theme.Mu), pass), PrimaryButtonText = "Dalej", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark };
+        var d1 = new AppDialog { Title = "Włącz logowanie dwuetapowe", Content = U.V(8, U.T("Najpierw potwierdź, że to Ty.", 13, null, Theme.Mu), pass), PrimaryButtonText = "Dalej", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El };
         if (await d1.ShowAsync() != ContentDialogResult.Primary) return;
         System.Text.Json.JsonElement setup;
         try { setup = await Api.PostJson("mfa/setup", new { password = pass.Password }); }
@@ -613,7 +619,7 @@ public sealed partial class SettingsPage : Grid
                 new Border { Background = U.B("#ffffff"), CornerRadius = new CornerRadius(10), Padding = U.Th(8), HorizontalAlignment = HorizontalAlignment.Center, Child = qr },
                 U.H(8, U.T(secret, 12.5, U.Semi).With(t => { t.FontFamily = Theme.Mono; t.IsTextSelectionEnabled = true; }), U.Ghost("Kopiuj", () => Sidebar.Copy(secret), 28)),
                 U.T("2. Wpisz 6 cyfr, które pokazuje aplikacja:", 13, null, Theme.Mu, wrap: true), code).With(p => p.Width = 360),
-            PrimaryButtonText = "Włącz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = "Włącz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         while (true)
         {
@@ -633,7 +639,7 @@ public sealed partial class SettingsPage : Grid
     {
         var pass = new PasswordBox { PlaceholderText = "Twoje hasło" };
         var code = new TextBox { PlaceholderText = "Kod z aplikacji albo kod zapasowy" };
-        var d = new AppDialog { Title = "Wyłączyć logowanie dwuetapowe?", Content = U.V(8, U.T("Konto będzie chronione tylko hasłem.", 13, null, Theme.Mu, wrap: true), pass, code), PrimaryButtonText = "Wyłącz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark };
+        var d = new AppDialog { Title = "Wyłączyć logowanie dwuetapowe?", Content = U.V(8, U.T("Konto będzie chronione tylko hasłem.", 13, null, Theme.Mu, wrap: true), pass, code), PrimaryButtonText = "Wyłącz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = Theme.El };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
@@ -647,7 +653,7 @@ public sealed partial class SettingsPage : Grid
     async void MfaCodes()
     {
         var code = new TextBox { PlaceholderText = "Kod z aplikacji" };
-        var d = new AppDialog { Title = "Nowe kody zapasowe", Content = U.V(8, U.T("Stare kody przestaną działać.", 13, null, Theme.Mu), code), PrimaryButtonText = "Wygeneruj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark };
+        var d = new AppDialog { Title = "Nowe kody zapasowe", Content = U.V(8, U.T("Stare kody przestaną działać.", 13, null, Theme.Mu), code), PrimaryButtonText = "Wygeneruj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         try { var r = await Api.PostJson("mfa/backup-codes", new { code = code.Text.Replace(" ", "") }); ShowCodes(r.Prop("backupCodes")); }
         catch (Exception ex) { Err(ex); }
@@ -662,7 +668,7 @@ public sealed partial class SettingsPage : Grid
             Title = "Kody zapasowe",
             Content = U.V(10, U.T("Zapisz je w bezpiecznym miejscu. Każdy działa raz — gdy zgubisz telefon, zalogujesz się kodem zamiast cyfr z aplikacji.", 13, null, Theme.Mu, wrap: true),
                 new Border { Background = U.W(.06), CornerRadius = new CornerRadius(10), Padding = U.Th(14, 10), Child = U.T(text, 15, U.Semi, wrap: true).With(t => { t.FontFamily = Theme.Mono; t.IsTextSelectionEnabled = true; }) }),
-            PrimaryButtonText = "Kopiuj wszystkie", CloseButtonText = "Gotowe", XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = "Kopiuj wszystkie", CloseButtonText = "Gotowe", XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() == ContentDialogResult.Primary) { Sidebar.Copy(text); Ok("Skopiowano kody zapasowe"); }
         Draw();
@@ -732,6 +738,7 @@ public sealed partial class SettingsPage : Grid
             U.Primary("Otwórz ustawienia głosu", () => VoiceSettings.Show(_sh), 40).With(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Width = 260; })));
         var p = App.Prefs;
         _body.Add(Card(Label("Dźwięki"), Toggle("Dźwięki rozmów (wejście, wyjście, wyciszenie)", p.Sounds, v => { p.Sounds = v; p.Save(); })));
+        if (_sh.C.Feature("entranceSounds")) _body.Add(EntranceCard()); // 6.9.1
     }
 
     void Notify()
@@ -751,41 +758,14 @@ public sealed partial class SettingsPage : Grid
         _body.MaxWidth = 720;
         Title("Aplikacja", $"GibCord {Updater.Version} dla Windows.");
         var p = App.Prefs;
-        // motyw (wspólny ze stroną — zapisany na koncie)
-        var themes = new WrapPanel { Spacing = 10 };
-        foreach (var (key, name, desc) in Theme.All)
-        {
-            var on = Theme.Name == key;
-            var (c1, c2, bg) = key switch { "midnight" => ("#ffb98f", "#e8708f", "#000000"), "forest" => ("#d9ed92", "#76c893", "#0f1a14"), "cherry" => ("#ffb3c6", "#ff4d6d", "#1a0a14"), _ => ("#ffb98f", "#e8708f", "#1b1531") };
-            var sw = new Grid { Width = 120, Height = 64 }.Add(new Border { Background = U.B(bg), CornerRadius = new CornerRadius(10) },
-                new Border { Width = 46, Height = 14, CornerRadius = new CornerRadius(7), Margin = U.Th(10), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-                    Background = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1), GradientStops = { new GradientStop { Color = U.C(c1), Offset = 0 }, new GradientStop { Color = U.C(c2), Offset = 1 } } } });
-            var card = new Border { Child = U.V(6, sw, U.T(name, 13, U.Bold), U.T(desc, 11, null, Theme.Mu2, wrap: true).With(t => t.MaxWidth = 120)), Padding = U.Th(8), CornerRadius = new CornerRadius(12),
-                BorderBrush = on ? Theme.Accent : U.W(.08), BorderThickness = U.Th(2), Background = U.W(.03) };
-            var k = key;
-            card.Tapped += async (_, _) =>
-            {
-                try
-                {
-                    var settings = new Dictionary<string, object?>();
-                    if (S.Me.Settings.ValueKind == System.Text.Json.JsonValueKind.Object)
-                        foreach (var pr in S.Me.Settings.EnumerateObject()) settings[pr.Name] = pr.Value;
-                    settings["theme"] = k;
-                    var u = await Api.PatchMe(new { settings });
-                    S.Apply(new GatewayEvent("user_update", System.Text.Json.JsonSerializer.SerializeToElement(new { user = u }, Json.Options)));
-                }
-                catch (Exception ex) { Err(ex); return; } // bez zapisu na koncie motyw wróciłby po ponownym połączeniu
-                _sh.W.ApplyTheme(k);
-            };
-            themes.Children.Add(card);
-        }
         FrameworkElement? glass = Theme.GlassKind switch
         {
             "mica" => Toggle("Szkło Windows 11: okno lekko prześwituje pulpit", p.WindowsGlass, v => _sh.W.SetGlass(v)),
             "acrylic" => Toggle("Szkło Windows: rozmyte tło okna", p.WindowsGlass, v => _sh.W.SetGlass(v)),
             _ => null,
         };
-        _body.Add(Card(Label("Motyw"), themes, U.T("Motyw zapisuje się na koncie — strona i telefon też go dostaną.", 11.5, null, Theme.Mu2, wrap: true), glass));
+        _body.Add(ThemesCard(glass)); // 6.9.1: 20 motywów + własny
+        if (_sh.C.ThemesReady) _body.Add(IconsCard());
         // 6.1: zima (śnieg, Gibek w czapce, dzwoneczki) — sama od 1 grudnia do 6 stycznia
         var winter = new DropField { Header = U.T("Zimowy wygląd", 13.5, U.Semi), Width = 260 };
         var wModes = new[] { "auto", "on", "off" };

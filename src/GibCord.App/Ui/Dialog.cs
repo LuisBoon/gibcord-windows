@@ -145,7 +145,7 @@ sealed class AppDialog
             {
                 Width = 40, Height = 40, CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Top,
                 Background = danger ? U.Alpha("#ff6b81", .16) : Theme.AccentA(.16),
-                Child = U.I(glyph, 19, danger ? U.B("#ff8fa0") : Theme.Accent).With(i => i.HorizontalAlignment = HorizontalAlignment.Center),
+                Child = U.I(glyph, 19, danger ? Theme.Light ? Theme.Red : U.B("#ff8fa0") : Theme.Accent).With(i => i.HorizontalAlignment = HorizontalAlignment.Center),
             };
             head.Add(tile.At(0, 0));
         }
@@ -204,10 +204,10 @@ sealed class AppDialog
             if (IsDanger)
             {
                 b.Background = Theme.Red;
-                b.Resources["ButtonBackgroundPointerOver"] = U.B("#ff8296");
+                b.Resources["ButtonBackgroundPointerOver"] = U.B(Theme.Light ? "#a8202b" : "#ff8296");
                 b.Resources["ButtonBackgroundPressed"] = Theme.Red2;
                 b.Resources["ButtonBackgroundDisabled"] = Theme.Red;
-                if (b.Content is TextBlock t) t.Foreground = U.B("#2a0f18");
+                if (b.Content is TextBlock t) t.Foreground = U.B(Theme.Light ? "#ffffff" : "#2a0f18");
             }
             b.IsEnabled = _primaryOn;
             _buttons.Add(_primary = b);

@@ -40,7 +40,7 @@ static class BridgeUi
     public static FrameworkElement? HeaderChip(Channel c)
     {
         if (c.Bridge is not { } b) return null;
-        var text = U.T($"⇄ Discord · #{b.Channel}" + (b.Paused ? " · wstrzymany" : ""), 11.5, U.Bold, b.Paused ? Theme.Mu : U.B("#dfe2ff"));
+        var text = U.T($"⇄ Discord · #{b.Channel}" + (b.Paused ? " · wstrzymany" : ""), 11.5, U.Bold, b.Paused ? Theme.Mu : Theme.Readable("#dfe2ff"));
         var chip = U.Box(text, b.Paused ? U.W(.08) : U.Alpha(Blurple, .35), 8, U.Th(8, 2), b.Paused ? U.W(.12) : U.Alpha(Blurple, .7), 1);
         chip.VerticalAlignment = VerticalAlignment.Center;
         chip.Margin = U.Th(10, 0, 0, 0);
@@ -99,7 +99,7 @@ public sealed partial class ServerSettingsPage
             };
             var row = new Grid { ColumnSpacing = 10 }.Cols("*", "auto", "auto").Add(
                 U.V(2,
-                    U.H(6, U.T("#" + (ch?.Name ?? "kanał"), 14, U.Bold), U.T("⇄", 13, U.Bold, U.B(BridgeUi.Blurple)), U.T("#" + b.Channel, 14, U.Bold, U.B("#c9cdfb"))),
+                    U.H(6, U.T("#" + (ch?.Name ?? "kanał"), 14, U.Bold), U.T("⇄", 13, U.Bold, Theme.Readable(BridgeUi.Blurple)), U.T("#" + b.Channel, 14, U.Bold, Theme.Readable("#c9cdfb"))),
                     U.T($"Discord: {b.Guild} · od {Format.Full(b.CreatedAt)}" + (b.Paused ? " · wstrzymany" : ""), 11.5, null, Theme.Mu2)).At(0, 0),
                 pause.With(p => p.VerticalAlignment = VerticalAlignment.Center).At(0, 1),
                 U.Ghost("Rozłącz", async () =>

@@ -45,20 +45,16 @@ public sealed class MainWindow : Window
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         Title = "GibCord";
         ExtendsContentIntoTitleBar = true;
-        try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "gibcord.ico")); } catch { }
+        try { AppWindow.SetIcon(AppIcon.Ico); } catch { }
         var tb = AppWindow.TitleBar;
         tb.PreferredHeightOption = TitleBarHeightOption.Standard;
         tb.ButtonBackgroundColor = Colors.Transparent;
         tb.ButtonInactiveBackgroundColor = Colors.Transparent;
-        tb.ButtonForegroundColor = Theme.FgC;
-        tb.ButtonInactiveForegroundColor = U.C("#99f6f2fb");
-        tb.ButtonHoverBackgroundColor = U.C("#1Affffff");
-        tb.ButtonHoverForegroundColor = Theme.FgC;
-        tb.ButtonPressedBackgroundColor = U.C("#33ffffff");
+        TitleButtonColors();
         ApplyMinSize();
 
         TitleBar = new TitleBarView(this);
-        _root = new Grid().Rows("32", "*");
+        _root = new Grid { RequestedTheme = Theme.El }.Rows("32", "*");
         _backdrop = Theme.Backdrop().At(0, 0, rowSpan: 2);
         _root.Add(_backdrop, TitleBar.At(0), _host.At(1));
         Content = _root;
@@ -73,6 +69,7 @@ public sealed class MainWindow : Window
             var active = e.WindowActivationState != WindowActivationState.Deactivated;
             Client?.SetWindowActive(active);
             TitleBar.SetActive(active);
+            NameShine.WindowActive(active); // 6.9.1: połysk nicków tylko w oknie na wierzchu
             if (active && Client is not null && Client.ActiveChannelId != 0) Toasts.ClearFor(Client.ActiveChannelId);
             Saver.Update();
         };
@@ -304,6 +301,7 @@ public sealed class MainWindow : Window
         Client.Notify += OnNotify;
         Client.FriendRequest += u => { if (App.Prefs.Notifications) Toasts.Show("Zaproszenie do znajomych", $"{u.Name} chce dodać Cię do znajomych", 0, "fr" + u.Id); };
         Client.Store.Changed += c => { if (c.Kind is ChangeKind.All or ChangeKind.Me) Dq.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, SyncThemeFromAccount); };
+        Client.SeasonChanged += SyncThemeFromAccount; // 6.9.1: przyszło /api/info — wiadomo, czy serwer zna nowe motywy
         Client.Store.Changed += c => { if (c.Kind is ChangeKind.All or ChangeKind.Reads or ChangeKind.Dms or ChangeKind.MessageAdded or ChangeKind.Notify or ChangeKind.Servers) UpdateUnread(); };
 
         Toasts.Reply = (key, text) => Dq.TryEnqueue(async () =>
@@ -400,13 +398,31 @@ public sealed class MainWindow : Window
         Motion.FadeIn(nb, 300);
     }
 
-    /// <summary>Zmiana motywu: nowe kolory, nowe tło i przebudowa widoków (stan i rozmowa zostają).</summary>
-    public void ApplyTheme(string name)
+    /// <summary>Przyciski okna Windows (–, □, ✕) w kolorach motywu.</summary>
+    void TitleButtonColors()
     {
-        if (Theme.Name == name && App.Prefs.Theme == name) return;
-        Theme.Apply(name);
-        App.Prefs.Theme = Theme.Name;
-        App.Prefs.Save();
+        var tb = AppWindow.TitleBar;
+        tb.ButtonForegroundColor = tb.ButtonHoverForegroundColor = tb.ButtonPressedForegroundColor = Theme.FgC;
+        var c = Theme.FgC;
+        tb.ButtonInactiveForegroundColor = Windows.UI.Color.FromArgb(0x99, c.R, c.G, c.B);
+        tb.ButtonHoverBackgroundColor = U.W(.1).Color;
+        tb.ButtonPressedBackgroundColor = U.W(.2).Color;
+    }
+
+    /// <summary>
+    /// Zmiana motywu: nowe kolory, nowe tło i przebudowa widoków (stan i rozmowa zostają). Nieznane id = „glass”, tylko na tym komputerze.
+    /// 6.9.1: nic się nie przebudowuje, gdy wynik jest taki sam — wcześniej nieznany motyw z konta (np. z nowszej strony) przebudowywał okno
+    /// przy każdej zmianie mojego profilu.
+    /// </summary>
+    public void ApplyTheme(string name, CustomTheme? custom = null)
+    {
+        name = Themes.Normalize(name);
+        custom ??= Theme.Custom;
+        if (Theme.Name == name && (name != Themes.Custom || Theme.Custom == custom)) { RememberTheme(name, custom); return; }
+        Theme.Apply(name, custom);
+        RememberTheme(name, custom);
+        _root.RequestedTheme = Theme.El;
+        try { TitleButtonColors(); } catch (Exception ex) { App.Log("Pasek tytułu: " + ex.Message); }
         var nb = Theme.Backdrop().At(0, 0, rowSpan: 2);
         var i = _root.Children.IndexOf(_backdrop);
         if (i >= 0) _root.Children[i] = nb; else _root.Children.Insert(0, nb);
@@ -419,11 +435,30 @@ public sealed class MainWindow : Window
         }
     }
 
-    /// <summary>Motyw z konta (ustawiony na stronie albo na innym urządzeniu).</summary>
+    static void RememberTheme(string name, CustomTheme custom)
+    {
+        Theme.Custom = custom; // także gdy działa inny motyw — kafelek „Własny” pokazuje kolory z konta
+        var p = App.Prefs;
+        if (p.Theme == name && p.ThemeAc == custom.Ac && p.ThemeBg == custom.Bg) return;
+        (p.Theme, p.ThemeAc, p.ThemeBg) = (name, custom.Ac, custom.Bg);
+        p.Save();
+    }
+
+    /// <summary>
+    /// Motyw i ikona z konta (ustawione na stronie albo na innym urządzeniu). Tylko odczyt: konta stąd nie zmieniamy, także gdy motywu nie znamy.
+    /// </summary>
     void SyncThemeFromAccount()
     {
-        var t = Client.Store.Me.Settings.Str("theme");
-        if (t is not null && t != Theme.Name && t != "light") ApplyTheme(t);
+        if (Client.Store.Me.Id == 0 || Themes.FromSettings(Client.Store.Me.Settings, Theme.Custom) is not { } look) return;
+        if (Client.Info is null && Client.Store.Me.Settings.Str("theme") != Theme.Name) return; // jeszcze nie wiadomo, jaki to serwer — wrócimy po /api/info
+        if (!Client.ThemesReady)
+        {
+            // serwer sprzed 6.9.1: jak dotąd cztery motywy, jasny pomijany
+            if (look.Theme is "glass" or "midnight" or "forest" or "cherry") ApplyTheme(look.Theme);
+            return;
+        }
+        if (look.Theme.Length > 0) ApplyTheme(look.Theme, look.Custom);
+        if (Client.Store.Me.Settings.Str("appIcon") is not null) AppIcon.Set(this, look.Icon);
     }
 
     GlobalKeys? _keys;
@@ -851,7 +886,7 @@ public sealed class MainWindow : Window
     {
         try
         {
-            await Task.Delay(Options.View is "switcher" or "profile" or "profil64" or "emoji" or "overlay" or "adminmail" or "imgedit" or "setprofil" ? 3500 : 2500);
+            await Task.Delay(Options.View is "switcher" or "profile" or "profil64" or "emoji" or "overlay" or "adminmail" or "imgedit" or "setprofil" or "profilserwer" or "wejsciewybor" ? 3500 : 2500);
             if (Options.WheelTest && _shell?.CurrentChat is { } wch)
             {
                 var smooth = await WheelProbe(wch);
@@ -876,7 +911,7 @@ public sealed class MainWindow : Window
                 App.Log($"Ruch: wystartowało animacji: {Ui.Motion.Started}");
             }
             if (Options.View == "switcher") _shell?.OpenSwitcher();
-            if (Options.View is "profile" or "profil64") _shell?.ShowProfileDemo();
+            if (Options.View is "profile" or "profil64" or "kartaserwer") _shell?.ShowProfileDemo();
             if (Options.View == "e2eekod" && _shell is { } esh) Ui.E2eeUi.ShowInfo(esh, esh.ChannelId); // 6.4: okienko z kodem bezpieczeństwa
             if (Options.View == "emoji") _shell?.ShowPickerDemo();
             if (Options.View == "menu") _shell?.DemoMenu();
@@ -889,7 +924,7 @@ public sealed class MainWindow : Window
                 ov.Notify("Ola · #ogólne · Ekipa Gibka", "wbijacie dziś na Minecrafta? 🎮");
                 ov.Notify("Kuba", "zaraz będę, robię herbatę");
             }
-            if (Options.View is "switcher" or "profile" or "profil64" or "e2eekod" or "emoji" or "overlay" or "menu" or "confirm" or "screenpick" or "fields" or "dropdown" or "calendar" or "timepick" or "files" or "kanalszyfr" or "glos") await Task.Delay(2500);
+            if (Options.View is "switcher" or "profile" or "profil64" or "kartaserwer" or "e2eekod" or "emoji" or "overlay" or "menu" or "confirm" or "screenpick" or "fields" or "dropdown" or "calendar" or "timepick" or "files" or "kanalszyfr" or "glos") await Task.Delay(2500);
             if (Options.View == "tray") { Tray.DemoMenu(this); await Task.Delay(1500); }
             // własne okienka leżą w samym oknie (wchodzą na zrzut z przyciemnieniem); menu i listy rozwijane — w warstwie wyskakujących
             UIElement target = _root;

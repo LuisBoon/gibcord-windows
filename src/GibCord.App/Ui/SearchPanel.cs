@@ -180,7 +180,7 @@ public sealed class SearchPanel : Grid
         var srv = S.ServerOfChannel(m.ChannelId);
         var api = _sh.C.Api;
         var body = new StackPanel { Spacing = 3 };
-        body.Add(U.H(8, U.T(S.NameOf(m.AuthorId, srv), 13.5, U.Bold, U.B(S.NameColor(m.AuthorId, srv))), U.T(Format.When(m.CreatedAt), 11, null, Theme.Mu2),
+        body.Add(U.H(8, U.T(S.NameOf(m.AuthorId, srv), 13.5, U.Bold, Theme.Readable(S.NameColor(m.AuthorId, srv))), U.T(Format.When(m.CreatedAt), 11, null, Theme.Mu2),
             m.PinnedAt is not null ? U.T("📌", 11) : null));
         if (!string.IsNullOrWhiteSpace(m.Content))
         {

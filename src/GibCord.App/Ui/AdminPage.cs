@@ -176,7 +176,7 @@ public sealed class AdminPage : Grid
                 var id = u.Long("id") ?? 0;
                 var user = u.To<User>()!;
                 var sus = u.Bool("suspended") == true;
-                var badges = U.H(6, u.Bool("isAdmin") == true ? U.Box(U.T("admin", 10.5, U.Bold, Theme.OnAccent), U.B("#f2a93b"), 6, U.Th(6, 1)) : null,
+                var badges = U.H(6, u.Bool("isAdmin") == true ? U.Box(U.T("admin", 10.5, U.Bold, Theme.OnColor), U.B("#f2a93b"), 6, U.Th(6, 1)) : null,
                     sus ? U.Box(U.T(u.Long("suspendedUntil") is long su ? "zawieszone do " + Format.When(su) : "zawieszone", 10.5, U.Bold, U.B("#ffffff")), Theme.Red2, 6, U.Th(6, 1)) : null,
                     user.Online ? U.Box(U.T("w sieci", 10.5, U.Bold, Theme.OnAccent), Theme.Green, 6, U.Th(6, 1)) : null);
                 var meta = $"@{user.Username} · {u.Str("email") ?? "bez e-maila"} · {u.Long("messages") ?? 0} wiad. · {u.Long("servers") ?? 0} serw. · od {Format.Local(user.CreatedAt):d MMM yyyy}"
@@ -225,7 +225,7 @@ public sealed class AdminPage : Grid
             hours.SelectedIndex = 1;
             var reason = new TextBox { PlaceholderText = "Powód (zobaczy go przy logowaniu)", MaxLength = 300 };
             var d = new AppDialog { Title = $"Zawiesić {u.Name}?", Content = U.V(8, U.T("Wyloguje tę osobę wszędzie.", 13, null, Theme.Mu), hours, reason).With(x => x.Width = 360),
-                PrimaryButtonText = "Zawieś", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark };
+                PrimaryButtonText = "Zawieś", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = Theme.El };
             if (await d.ShowAsync() != ContentDialogResult.Primary) return;
             if (await Run(() => Api.PostJson($"admin/users/{id}/suspend", new { hours = vals[Math.Max(0, hours.SelectedIndex)], reason = reason.Text.Trim() }), "Konto zawieszone")) Draw();
         }, danger: true));
@@ -238,7 +238,7 @@ public sealed class AdminPage : Grid
         {
             var pass = new TextBox { PlaceholderText = "Nowe hasło (co najmniej 8 znaków)" };
             var d = new AppDialog { Title = $"Nowe hasło dla {u.Name}", Content = U.V(8, U.T("Wyloguje tę osobę wszędzie. Przekaż jej hasło bezpiecznie.", 13, null, Theme.Mu, wrap: true), pass).With(x => x.Width = 360),
-                PrimaryButtonText = "Ustaw", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark };
+                PrimaryButtonText = "Ustaw", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El };
             if (await d.ShowAsync() == ContentDialogResult.Primary) await Run(() => Api.PostJson($"admin/users/{id}/password", new { newPassword = pass.Text }), "Hasło ustawione");
         }));
         f.Items.Add(M.Item("Wyłącz logowanie dwuetapowe", "", async () =>
@@ -303,7 +303,7 @@ public sealed class AdminPage : Grid
                 {
                     var reason = new TextBox { PlaceholderText = "Powód (do dziennika)" };
                     var d = new AppDialog { Title = $"Usunąć {name}?", Content = U.V(8, U.T("Wszystkie kanały i wiadomości znikną. Tego nie da się cofnąć.", 13, null, Theme.Red, wrap: true), reason).With(x => x.Width = 360),
-                        PrimaryButtonText = "Usuń", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark };
+                        PrimaryButtonText = "Usuń", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = Theme.El };
                     if (await d.ShowAsync() == ContentDialogResult.Primary && await Run(() => Api.DeleteJson($"admin/servers/{id}", new { reason = reason.Text.Trim() }), "Serwer usunięty")) Draw();
                 }, danger: true));
                 more.Flyout = f;
@@ -359,7 +359,7 @@ public sealed class AdminPage : Grid
         var d = new AppDialog
         {
             Title = $"Podgląd: {name}", Content = U.V(10, pick, new ScrollViewer { Content = list, Height = 420 }).With(x => x.Width = 520), CloseButtonText = "Zamknij",
-            XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         await d.ShowAsync();
     }

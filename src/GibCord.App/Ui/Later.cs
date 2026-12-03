@@ -67,7 +67,7 @@ static class Later
         {
             Title = title,
             Content = U.V(10, new Grid { ColumnSpacing = 8 }.Cols("*", "auto").Add(date.At(0, 0), time.At(0, 1)), hint).With(p => p.Width = 380),
-            PrimaryButtonText = "Zaplanuj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = "Zaplanuj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary || date.Date is not { } day) return null;
         var when = new DateTimeOffset(day.Date + time.Time);
@@ -139,7 +139,7 @@ static class Later
                 fly.Hide();
                 await M.WaitNoDialog(sh.XamlRoot);
                 var box = new TextBox { Text = s.Content, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 80, MaxLength = 4000, Width = 380 };
-                var d = new AppDialog { Title = "Popraw zaplanowaną wiadomość", Content = box, PrimaryButtonText = "Zapisz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark };
+                var d = new AppDialog { Title = "Popraw zaplanowaną wiadomość", Content = box, PrimaryButtonText = "Zapisz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El };
                 if (await d.ShowAsync() != ContentDialogResult.Primary || box.Text.Trim() == s.Content) return;
                 var r = await c.EditScheduled(s.Id, box.Text.Trim());
                 sh.Info(r ?? "Zapisano", r is not null);

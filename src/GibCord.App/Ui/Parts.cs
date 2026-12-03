@@ -35,7 +35,7 @@ public sealed class Avatar : Grid
         _size = size;
         Width = Height = size;
         VerticalAlignment = VerticalAlignment.Center;
-        _letter = U.T("", Math.Round(size * .42), FontWeights.Bold, Theme.OnAccent);
+        _letter = U.T("", Math.Round(size * .42), FontWeights.Bold, Theme.OnColor);
         _letter.HorizontalAlignment = HorizontalAlignment.Center;
         _letter.TextTrimming = TextTrimming.None;
         Children.Add(_ring);
@@ -61,7 +61,7 @@ public sealed class Avatar : Grid
         var u = s.U(uid);
         _uid = uid;
         SetRaw(s.NameOf(uid, srv), Store.ColorOfUser(u), api.Abs(s.AvatarOf(uid, srv)), status ? s.StatusOf(uid) : null);
-        if (ShowDecor) SetDecor(u?.Decor, api);
+        if (ShowDecor) SetDecor(s.DecorOf(uid, srv), api); // 6.9.1: ramka może być osobna na serwerze
         return this;
     }
 
@@ -145,9 +145,9 @@ public sealed class Avatar : Grid
 /// <summary>Treść wiadomości: formatowanie z <see cref="Markup"/> zamienione na tekst WinUI.</summary>
 public static class RichText
 {
-    public static readonly Brush LinkBrush = U.B("#8fd3ff");
-    static readonly Brush CodeFg = U.B("#ffd2a8");
-    static readonly Brush SpoilerBg = U.B("#3d3358");
+    public static Brush LinkBrush => Theme.Link;
+    static Brush CodeFg => Theme.Code;
+    static Brush SpoilerBg => Theme.Spoiler;
 
     public sealed record Ctx(Store S, GibCordApi Api, Server? Srv, Action<long>? OnUser, double Size = 14.5);
 
@@ -228,7 +228,7 @@ public static class RichText
             case RoleMentionSpan r:
             {
                 var role = c.S.RoleById(r.RoleId);
-                return new Run { Text = "@" + (role?.Name ?? "rola"), FontWeight = FontWeights.SemiBold, Foreground = role?.Color is { } col ? U.B(col) : Theme.MentionFg };
+                return new Run { Text = "@" + (role?.Name ?? "rola"), FontWeight = FontWeights.SemiBold, Foreground = role?.Color is { } col ? Theme.Readable(col) : Theme.MentionFg };
             }
             case EveryoneSpan: return new Run { Text = "@wszyscy", FontWeight = FontWeights.SemiBold, Foreground = Theme.MentionFg };
             case EmojiSpan e:

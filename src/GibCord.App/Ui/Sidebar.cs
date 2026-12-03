@@ -74,7 +74,7 @@ public sealed class ServerRail : Grid
             else icon = U.T(Initials(srv.Name), 13, U.Bold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextTrimming = TextTrimming.None; });
             var sel = _sh.ServerId == srv.Id;
             var muted = s.ServerMuted(srv.Id);
-            var item = Item(icon, srv.Name, sel, unread: s.ServerUnread(srv), mentions: muted ? 0 : s.ServerMentions(srv), () => _sh.Go(srv.Id, 0), bg: srv.Official ? U.B("#3b2a5c") : null, key: srv.Id);
+            var item = Item(icon, srv.Name, sel, unread: s.ServerUnread(srv), mentions: muted ? 0 : s.ServerMentions(srv), () => _sh.Go(srv.Id, 0), bg: srv.Official ? Theme.Light ? Theme.AccentA(.25) : U.B("#3b2a5c") : null, key: srv.Id);
             item.ContextFlyout = ServerMenu.Build(_sh, srv);
             // przeciąganie ikon zmienia kolejność serwerów
             item.CanDrag = true;
@@ -146,7 +146,7 @@ public sealed class ServerRail : Grid
         g.Add(box, pill);
         if (mentions > 0)
         {
-            var badge = U.Badge(mentions).With(b => { b.HorizontalAlignment = HorizontalAlignment.Right; b.VerticalAlignment = VerticalAlignment.Bottom; b.Margin = U.Th(0, 0, -4, -4); b.BorderBrush = U.B("#1d1630"); b.BorderThickness = U.Th(2); b.Height = 22; b.CornerRadius = new CornerRadius(11); });
+            var badge = U.Badge(mentions).With(b => { b.HorizontalAlignment = HorizontalAlignment.Right; b.VerticalAlignment = VerticalAlignment.Bottom; b.Margin = U.Th(0, 0, -4, -4); b.BorderBrush = U.B(Theme.DotRingHex); b.BorderThickness = U.Th(2); b.Height = 22; b.CornerRadius = new CornerRadius(11); });
             g.Add(badge);
             if (key != long.MinValue && _badgesReady && mentions > _badges.GetValueOrDefault(key)) Motion.Pop(badge, .3f);
         }
@@ -369,7 +369,7 @@ public sealed class Sidebar : Grid
         _header.Child = null;
         var search = new Border
         {
-            Background = U.B("#4D0A0618"), CornerRadius = new CornerRadius(8), Height = 30, Padding = U.Th(10, 0), VerticalAlignment = VerticalAlignment.Center,
+            Background = Theme.Card, CornerRadius = new CornerRadius(8), Height = 30, Padding = U.Th(10, 0), VerticalAlignment = VerticalAlignment.Center,
             Child = U.T("Znajdź albo zacznij rozmowę", 12.5, null, Theme.Mu2),
         };
         search.Tapped += (_, _) => _sh.OpenSwitcher();

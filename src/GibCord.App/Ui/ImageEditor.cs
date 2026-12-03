@@ -211,7 +211,7 @@ static class ImageEditor
         var dlg = new AppDialog
         {
             Title = "Edytuj obrazek", Content = body, PrimaryButtonText = "Gotowe", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         dlg.Resources["ContentDialogMaxWidth"] = 820.0;
         // akcent GibCorda zamiast systemowego niebieskiego (przycisk „Gotowe” i wybrane narzędzie)

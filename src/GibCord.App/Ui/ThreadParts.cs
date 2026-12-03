@@ -68,7 +68,7 @@ public sealed partial class ChatView
                 var d = new AppDialog
                 {
                     Title = "Nazwa wątku", Content = box, PrimaryButtonText = "Zapisz", CloseButtonText = "Anuluj",
-                    DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+                    DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
                 };
                 if (await d.ShowAsync() != ContentDialogResult.Primary || box.Text.Trim() is not { Length: > 0 } n || n == t.Name) return;
                 var err = await Sh.C.PatchThread(Tid, new { name = n });
@@ -161,7 +161,7 @@ public sealed partial class ChatView
         var d = new AppDialog
         {
             Title = "Nowy wątek", Content = U.V(8, U.T("Rozmowa z boku, przy tej wiadomości — kanał zostaje czysty.", 13, null, Theme.Mu, wrap: true), box),
-            PrimaryButtonText = "Utwórz wątek", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = "Utwórz wątek", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         var (t, err) = await Sh.C.CreateThread(m.Id, box.Text);

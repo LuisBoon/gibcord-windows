@@ -37,7 +37,49 @@ public static class Demo
             LastAt = now - 2 * 60000, LastMessageId = 4004, LastAuthors = [OlaId, KubaId, BonkusId], Following = true, LastRead = 4002 });
         c.Store.SetWindow(-1, ThreadMessages(now), hasOlder: false);
         c.Store.Typing(Ogolne, KubaId);
+        if (Options.View is "nicki" or "super" or "wejscie" or "wejsciewybor" or "motywy" or "profilserwer" or "kartaserwer" or "glos691" || Options.Arg("--motyw") is not null) Look691(c);
         return c;
+    }
+
+    /// <summary>6.9.1: style nicków, super reakcje, dźwięki wejścia i profil na serwerze na przykładowych osobach (Jan, Ola, Kuba, Ewa, Ania).</summary>
+    static void Look691(GibCordClient c)
+    {
+        var s = c.Store;
+        void Name(long id, string name, NameStyle? st) { var u = s.U(id)!; u.Username = name.ToLowerInvariant(); u.DisplayName = name; u.NameStyle = st; }
+        Name(MeId, "Jan", new NameStyle("fredoka", ["#ffb98f", "#e8708f"], "polysk"));
+        s.Me.IsAdmin = s.Me.Staff = false;
+        Name(OlaId, "Ola", new NameStyle("pixel", ["#9ee05a", "#7cc7ff"], "neon"));
+        Name(KubaId, "Kuba", new NameStyle("nunito", null, "tecza"));
+        Name(BonkusId, "Ewa", new NameStyle("hand", ["#c3a6ff", "#ff8fab"]));
+        Name(MajaId, "Ania", new NameStyle("default", ["#f2c45a"]));
+        s.U(MajaId)!.Online = true;
+        var srv = s.ServerById(Eg)!;
+        srv.Name = "Ekipa Jana";
+        srv.Members.RemoveAll(m => m.UserId == BartekId);
+        foreach (var other in s.Servers) other.Members.RemoveAll(m => m.UserId == BartekId);
+        srv.Sounds = [new Sound { Id = 1, ServerId = Eg, Name = "Bęben", Emoji = "🥁", Url = "/sounds/drumroll.mp3" }, new Sound { Id = 2, ServerId = Eg, Name = "Orzeł", Emoji = "🦅", Url = "/sounds/airhorn.mp3" }];
+        // osobny profil Jana i Oli na tym serwerze
+        if (s.MemberOf(srv, MeId) is { } me) { me.Nick = "Kapitan Jan"; me.Bio = "Na tym serwerze pilnuję turniejów 🏆"; me.Pronouns = "on/jego"; me.BannerColor = "#4fd1c5"; me.Decor = "korona"; me.ProfileFx = ServerLook.None; me.ProfileTheme = ["#3a3f73", "#0d0f1f"]; me.NameStyle = new NameStyle("fredoka", ["#5eead4", "#3b82f6"], "polysk"); }
+        if (s.MemberOf(srv, OlaId) is { } ola) { ola.Bio = "tu zbieram memy"; ola.ProfileTheme = ["#c8fff0", "#7cc7ff"]; ola.BannerColor = "#e8708f"; }
+        var w = s.Window(Ogolne).Items;
+        w.RemoveAll(m => m.AuthorId == BartekId);
+        foreach (var m in w) foreach (var r in m.Reactions) r.UserIds.Remove(BartekId);
+        if (w.Find(m => m.Id == 1010) is { } shot)
+        {
+            shot.Reactions = [new Reaction { Emoji = "🔥", UserIds = [MeId, OlaId, KubaId, MajaId], SuperIds = [OlaId, KubaId] }, new Reaction { Emoji = "👍", UserIds = [KubaId, OlaId] }, new Reaction { Emoji = "😂", UserIds = [KubaId] }];
+            shot.Attachments = [];
+            shot.Content = "wygraliśmy 3:0! 🏆";
+        }
+        var now = Format.NowMs();
+        foreach (var (id, who, text) in new[] { (1021L, KubaId, "gramy o 20?"), (1022L, MajaId, "jasne, wbijam"), (1023L, BonkusId, "ja też, tylko zjem 🍕") }) w.Add(Msg(id, Ogolne, who, text, now - 40000 + (id - 1021) * 9000));
+        c.SetEntrance(new EntranceInfo
+        {
+            Items =
+            [
+                new EntranceItem { Scope = "default", Kind = "builtin", Builtin = "tada", Name = "tada", Url = "/sounds/tada.mp3" }, new EntranceItem { Scope = "dm", Kind = "off" },
+                new EntranceItem { Scope = Eg.ToString(), Kind = "sound", SoundId = 1, ServerId = Eg, Name = "Bęben", Url = "/sounds/drumroll.mp3" }, new EntranceItem { Scope = Sz.ToString(), Kind = "upload", Name = "Fanfary", Url = "/sounds/airhorn.mp3" },
+            ],
+        });
     }
 
     public static void Navigate(Shell sh)
@@ -150,6 +192,18 @@ public static class Demo
             case "kanalszyfr": // ustawienia kanału głosowego z przełącznikiem „Szyfrowanie od końca do końca”
                 if (sh.S.ChannelById(Pogaduchy) is { } kch) kch.E2ee = true;
                 sh.Go(Eg, Ogolne); sh.ShowServerSettings(Eg, "channels", editChannel: Pogaduchy);
+                break;
+            // ── 6.9.1 ──
+            case "nicki" or "super": sh.Go(Eg, Ogolne); break; // style nicków i super reakcje w czacie i na liście osób
+            case "motywy": sh.Go(Eg, Ogolne); sh.ShowSettings("app"); break; // 20 motywów, własny, ikony
+            case "wejscie": sh.Go(Eg, Ogolne); sh.ShowSettings("voice"); break; // dźwięk wejścia: domyślny i wyjątki
+            case "wejsciewybor": sh.Go(Eg, Ogolne); sh.ShowSettings("voice"); sh.DemoEntrancePicker(Eg); break;
+            case "profilserwer": sh.Go(Eg, Ogolne); SettingsPage.WantServerProfile = Eg; sh.ShowSettings("profile"); break;
+            case "kartaserwer": sh.Go(Eg, Ogolne); break; // karta osoby z profilem na serwerze (okienko otwiera Screenshot)
+            case "glos691": // kafelki rozmowy ze stylami nicków + podpis dźwięku wejścia na liście kanału
+                sh.C.DemoSpeaker = OlaId;
+                sh.JoinVoiceChannel(Eg, Pogaduchy);
+                sh.C.SoundLabels[OlaId] = (EntranceInfo.PlayLabel("tada"), Environment.TickCount64 + 60000);
                 break;
             case "glos": sh.Go(Eg, Ogolne); VoiceSettings.Show(sh); break; // ustawienia głosu: tryby tłumienia szumów
             case "setprofil": // ustawienia → Mój profil → wygląd profilu (ramka, efekt, kolory, wizytówka)

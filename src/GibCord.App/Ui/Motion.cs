@@ -471,6 +471,46 @@ static class Motion
         catch (Exception ex) { Fail(ex); }
     }
 
+    /// <summary>6.9.1: jedna cząstka wybuchu super reakcji — szybki wylot ze środka, chwila zawieszenia i opadnięcie z zanikaniem (raz).</summary>
+    public static void Firework(UIElement e, Vector3 to, float scale, float spin, double ms)
+    {
+        try
+        {
+            var c = Comp(e);
+            e.CenterPoint = new Vector3(12, 12, 0);
+            var t = c.CreateVector3KeyFrameAnimation();
+            t.Target = "Translation";
+            t.InsertKeyFrame(0f, Vector3.Zero);
+            t.InsertKeyFrame(.5f, to * .94f, c.CreateCubicBezierEasingFunction(new Vector2(.1f, .75f), new Vector2(.3f, 1f)));
+            t.InsertKeyFrame(.74f, to + new Vector3(0, 8, 0), c.CreateCubicBezierEasingFunction(new Vector2(.42f, 0f), new Vector2(.58f, 1f)));
+            t.InsertKeyFrame(1f, to + new Vector3(to.X * .02f, 30, 0), c.CreateCubicBezierEasingFunction(new Vector2(.42f, 0f), new Vector2(1f, 1f)));
+            t.Duration = TimeSpan.FromMilliseconds(ms);
+            Start(e, t);
+            var o = c.CreateScalarKeyFrameAnimation();
+            o.Target = "Opacity";
+            o.InsertKeyFrame(0f, 0f);
+            o.InsertKeyFrame(.07f, 1f);
+            o.InsertKeyFrame(.74f, 1f);
+            o.InsertKeyFrame(1f, 0f);
+            o.Duration = TimeSpan.FromMilliseconds(ms);
+            Start(e, o);
+            var s = c.CreateVector3KeyFrameAnimation();
+            s.Target = "Scale";
+            s.InsertKeyFrame(0f, new Vector3(.3f, .3f, 1));
+            s.InsertKeyFrame(.12f, new Vector3(scale, scale, 1));
+            s.InsertKeyFrame(1f, new Vector3(scale * .8f, scale * .8f, 1));
+            s.Duration = TimeSpan.FromMilliseconds(ms);
+            Start(e, s);
+            var r = c.CreateScalarKeyFrameAnimation();
+            r.Target = "Rotation";
+            r.InsertKeyFrame(0f, 0f);
+            r.InsertKeyFrame(1f, spin, c.CreateLinearEasingFunction());
+            r.Duration = TimeSpan.FromMilliseconds(ms);
+            Start(e, r);
+        }
+        catch (Exception ex) { Fail(ex); }
+    }
+
     /// <summary>Bez końca: skala klatkami (oddychanie logo, mrugnięcie powiek). Klatki: (postęp, skala X, skala Y).</summary>
     public static void Loop(UIElement e, Vector3 center, double ms, params (float At, float X, float Y)[] frames)
     {

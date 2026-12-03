@@ -30,11 +30,11 @@ static class WrappedView
     public static FrameworkElement Banner(Shell sh, Action closed)
     {
         var year = Year(sh);
-        var x = U.IconButton("\uE711", "Schowaj", () => { App.Prefs.WrappedBannerClosed = year; App.Prefs.Save(); closed(); }, 12, 28, U.W(.85));
+        var x = U.IconButton("\uE711", "Schowaj", () => { App.Prefs.WrappedBannerClosed = year; App.Prefs.Save(); closed(); }, 12, 28, U.WW(.85));
         var preview = sh.C.Info?.Wrapped is { Open: false };
         var body = new Grid { ColumnSpacing = 14 }.Cols("auto", "*", "auto", "auto").Add(
             new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "gibcord.png"))), Width = 46, Height = 46 }.At(0, 0),
-            U.V(2, U.T($"Twój GibCord {year} jest gotowy", 16, U.Bold, U.W(1)), U.T(preview ? "Podgląd dla admina — dla wszystkich od 1 grudnia." : "Wiadomości, głos, gry i emoji z całego roku w kilku slajdach.", 12.5, null, U.W(.85), wrap: true)).With(p => p.VerticalAlignment = VerticalAlignment.Center).At(0, 1),
+            U.V(2, U.T($"Twój GibCord {year} jest gotowy", 16, U.Bold, U.WW(1)), U.T(preview ? "Podgląd dla admina — dla wszystkich od 1 grudnia." : "Wiadomości, głos, gry i emoji z całego roku w kilku slajdach.", 12.5, null, U.WW(.85), wrap: true)).With(p => p.VerticalAlignment = VerticalAlignment.Center).At(0, 1),
             new Button { Content = U.T("Zobacz", 13, U.Bold, U.B("#2a1730")), Background = U.B("#ffe3d1"), BorderThickness = U.Th(0), CornerRadius = new CornerRadius(10), Padding = U.Th(16, 7), VerticalAlignment = VerticalAlignment.Center }
                 .With(b => b.Click += (_, _) => Open(sh)).At(0, 2),
             x.With(b => b.VerticalAlignment = VerticalAlignment.Top).At(0, 3));
@@ -142,7 +142,7 @@ static class WrappedView
                 Kicker("Emoji roku"),
                 EmojiBig(sh, w.Emoji[0].Emoji),
                 Text($"{N(w.Emoji[0].Count)} {Pl3(w.Emoji[0].Count, "raz", "razy", "razy")} — w wiadomościach i reakcjach."),
-                w.Emoji.Count > 1 ? Row(w.Emoji.Skip(1).Select(e => (UIElement)U.V(2, EmojiSmall(sh, e.Emoji), U.T(N(e.Count), 12, U.Semi, U.W(.75)).With(t => t.HorizontalAlignment = HorizontalAlignment.Center))).ToArray()) : null,
+                w.Emoji.Count > 1 ? Row(w.Emoji.Skip(1).Select(e => (UIElement)U.V(2, EmojiSmall(sh, e.Emoji), U.T(N(e.Count), 12, U.Semi, U.WW(.75)).With(t => t.HorizontalAlignment = HorizontalAlignment.Center))).ToArray()) : null,
                 Text($"Reakcje: {N(w.Reactions.Given)} od Ciebie, {N(w.Reactions.Received)} pod Twoimi wiadomościami.", true)), true));
         var md = w.Media;
         if (md.Photos + md.Gifs + md.Stickers + md.Polls + md.VoiceNotes + md.Videos + m.MiniGames > 0)
@@ -174,31 +174,31 @@ static class WrappedView
 
     // ── klocki slajdów ──
     static StackPanel Col(params UIElement?[] els) => U.V(14, els).With(p => { p.VerticalAlignment = VerticalAlignment.Center; });
-    static TextBlock Kicker(string t) => U.T(t.ToUpper(Pl), 12, U.Bold, U.W(.78)).With(x => x.CharacterSpacing = 140);
-    static TextBlock Big(string t, double size) => U.T(t, size, U.Bold, U.W(1), wrap: true).With(x => { x.LineHeight = size * 1.05; x.LineStackingStrategy = LineStackingStrategy.BlockLineHeight; x.TextTrimming = TextTrimming.CharacterEllipsis; x.MaxLines = 3; });
-    static TextBlock Text(string t, bool dim = false) => U.T(t, dim ? 13 : 16, dim ? null : U.Semi, U.W(dim ? .72 : .95), wrap: true);
-    static TextBlock Sub(string t) => U.T(t, 12, U.Bold, U.W(.7));
+    static TextBlock Kicker(string t) => U.T(t.ToUpper(Pl), 12, U.Bold, U.WW(.78)).With(x => x.CharacterSpacing = 140);
+    static TextBlock Big(string t, double size) => U.T(t, size, U.Bold, U.WW(1), wrap: true).With(x => { x.LineHeight = size * 1.05; x.LineStackingStrategy = LineStackingStrategy.BlockLineHeight; x.TextTrimming = TextTrimming.CharacterEllipsis; x.MaxLines = 3; });
+    static TextBlock Text(string t, bool dim = false) => U.T(t, dim ? 13 : 16, dim ? null : U.Semi, U.WW(dim ? .72 : .95), wrap: true);
+    static TextBlock Sub(string t) => U.T(t, 12, U.Bold, U.WW(.7));
     static StackPanel List(params UIElement?[] rows) => U.V(8, rows).With(p => p.Margin = U.Th(0, 6, 0, 0));
     static StackPanel Row(params UIElement[] els) => U.H(14, els);
 
     static Grid Line(int n, FrameworkElement? icon, string name, string? sub, string val) =>
         new Grid().Cols("22", "auto", "*", "auto").Add(
-            U.T(n.ToString(), 13, U.Bold, U.W(.6)).With(t => t.VerticalAlignment = VerticalAlignment.Center).At(0, 0),
+            U.T(n.ToString(), 13, U.Bold, U.WW(.6)).With(t => t.VerticalAlignment = VerticalAlignment.Center).At(0, 0),
             icon?.With(i => { i.Margin = U.Th(0, 0, 10, 0); i.VerticalAlignment = VerticalAlignment.Center; }).At(0, 1),
-            U.V(0, U.T(name, 15, U.Bold, U.W(1)).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis), sub is null ? null : U.T(sub, 11.5, null, U.W(.65)).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis)).With(p => p.VerticalAlignment = VerticalAlignment.Center).At(0, 2),
-            U.T(val, 14, U.Bold, U.W(.9)).With(t => { t.VerticalAlignment = VerticalAlignment.Center; t.Margin = U.Th(10, 0, 0, 0); }).At(0, 3));
+            U.V(0, U.T(name, 15, U.Bold, U.WW(1)).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis), sub is null ? null : U.T(sub, 11.5, null, U.WW(.65)).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis)).With(p => p.VerticalAlignment = VerticalAlignment.Center).At(0, 2),
+            U.T(val, 14, U.Bold, U.WW(.9)).With(t => { t.VerticalAlignment = VerticalAlignment.Center; t.Margin = U.Th(10, 0, 0, 0); }).At(0, 3));
 
     static Grid Bar(int n, string name, string val, double frac)
     {
         var track = new Grid { Height = 8, Margin = U.Th(0, 4, 0, 0) };
-        track.Add(new Border { Background = U.W(.16), CornerRadius = new CornerRadius(4) });
-        var fill = new Border { Background = U.W(.9), CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left };
+        track.Add(new Border { Background = U.WW(.16), CornerRadius = new CornerRadius(4) });
+        var fill = new Border { Background = U.WW(.9), CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left };
         track.Add(fill);
         track.SizeChanged += (_, e) => fill.Width = Math.Max(8, e.NewSize.Width * Math.Clamp(frac, 0, 1));
         return new Grid().Cols("22", "*", "auto").Add(
-            U.T(n.ToString(), 13, U.Bold, U.W(.6)).At(0, 0),
-            U.V(0, U.T(name, 14.5, U.Bold, U.W(1)).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis), track).At(0, 1),
-            U.T(val, 13.5, U.Bold, U.W(.9)).With(t => t.Margin = U.Th(10, 0, 0, 0)).At(0, 2));
+            U.T(n.ToString(), 13, U.Bold, U.WW(.6)).At(0, 0),
+            U.V(0, U.T(name, 14.5, U.Bold, U.WW(1)).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis), track).At(0, 1),
+            U.T(val, 13.5, U.Bold, U.WW(.9)).With(t => t.Margin = U.Th(10, 0, 0, 0)).At(0, 2));
     }
 
     static FrameworkElement HourChart(List<long> hours, int top)
@@ -209,9 +209,9 @@ static class WrappedView
         for (var i = 0; i < 24; i++)
         {
             var h = Math.Max(3, 96 * hours[i] / (double)max);
-            var bar = new Border { Height = h, VerticalAlignment = VerticalAlignment.Bottom, Margin = U.Th(1.5, 0, 1.5, 18), CornerRadius = new CornerRadius(3, 3, 1, 1), Background = i == top ? U.B("#ffd9c2") : U.W(hours[i] > 0 ? .45 : .14) };
+            var bar = new Border { Height = h, VerticalAlignment = VerticalAlignment.Bottom, Margin = U.Th(1.5, 0, 1.5, 18), CornerRadius = new CornerRadius(3, 3, 1, 1), Background = i == top ? U.B("#ffd9c2") : U.WW(hours[i] > 0 ? .45 : .14) };
             g.Add(bar.At(0, i));
-            if (i % 6 == 0) g.Add(U.T(i.ToString(), 10.5, U.Semi, U.W(.6)).With(t => { t.VerticalAlignment = VerticalAlignment.Bottom; }).At(0, i));
+            if (i % 6 == 0) g.Add(U.T(i.ToString(), 10.5, U.Semi, U.WW(.6)).With(t => { t.VerticalAlignment = VerticalAlignment.Bottom; }).At(0, i));
         }
         return g;
     }
@@ -220,14 +220,14 @@ static class WrappedView
     {
         var p = new WrapPanel { Spacing = 8, Margin = U.Th(0, 6, 0, 0) };
         foreach (var (label, n) in items.Where(x => x.N > 0))
-            p.Children.Add(U.Box(U.V(2, U.T(N(n), 20, U.Bold, U.W(1)), U.T(label, 11.5, U.Semi, U.W(.75))), U.W(.14), 12, U.Th(12, 8)).With(b => b.MinWidth = 96));
+            p.Children.Add(U.Box(U.V(2, U.T(N(n), 20, U.Bold, U.WW(1)), U.T(label, 11.5, U.Semi, U.WW(.75))), U.WW(.14), 12, U.Th(12, 8)).With(b => b.MinWidth = 96));
         return p;
     }
 
     static FrameworkElement? ServerIcon(Shell sh, WChannel c)
     {
         if (c.ServerId is long sid && sh.S.ServerById(sid) is { } srv) return new Avatar(30).SetRaw(srv.Name, "#5a3b8c", sh.C.Api.Abs(srv.Icon), null);
-        return U.Box(U.T("#", 15, U.Bold, U.W(.9)).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; }), U.W(.16), 9).With(b => { b.Width = 30; b.Height = 30; });
+        return U.Box(U.T("#", 15, U.Bold, U.WW(.9)).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; }), U.WW(.16), 9).With(b => { b.Width = 30; b.Height = 30; });
     }
     static string Name(Shell sh, Wrapped w, long uid) => w.UserOf(uid)?.Name is { Length: > 0 } n ? n : sh.S.U(uid)?.Name ?? "Ktoś";
     static FrameworkElement Face(Shell sh, Wrapped w, long uid)
@@ -242,7 +242,7 @@ static class WrappedView
         var m = System.Text.RegularExpressions.Regex.Match(e, @"^<a?:([a-z0-9_]{2,32}):([0-9]+)>$");
         if (m.Success && long.TryParse(m.Groups[2].Value, out var id) && sh.S.EmojiById(id) is { } em)
             return new Image { Source = Images.Get(sh.C.Api.Abs(em.Url), (int)size * 2), Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Left };
-        return U.T(m.Success ? ":" + m.Groups[1].Value + ":" : e, m.Success ? size / 2.5 : size, null, U.W(1)).With(t => t.FontFamily = new FontFamily("Segoe UI Emoji"));
+        return U.T(m.Success ? ":" + m.Groups[1].Value + ":" : e, m.Success ? size / 2.5 : size, null, U.WW(1)).With(t => t.FontFamily = new FontFamily("Segoe UI Emoji"));
     }
 
     // ── udostępnianie ──
@@ -308,9 +308,9 @@ static class WrappedView
             IsTabStop = true;
             UseSystemFocusVisuals = false;
             foreach (var _ in slides) _bars.ColumnDefinitions.Add(new ColumnDefinition());
-            var close = U.IconButton("", "Zamknij (Esc)", () => sh.CloseOverlay(), 14, 30, U.W(.9));
+            var close = U.IconButton("", "Zamknij (Esc)", () => sh.CloseOverlay(), 14, 30, U.WW(.9));
             var top = new Grid().Cols("*", "auto").Add(_bars.With(b => b.VerticalAlignment = VerticalAlignment.Center).At(0, 0), close.At(0, 1));
-            var hint = U.T("Kliknij z prawej, żeby iść dalej · z lewej, żeby wrócić", 11, null, U.W(.55)).With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
+            var hint = U.T("Kliknij z prawej, żeby iść dalej · z lewej, żeby wrócić", 11, null, U.WW(.55)).With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
             var layout = new Grid { Padding = U.Th(26, 18, 26, 16) }.Rows("auto", "*", "auto").Add(top.At(0), _face.At(1), hint.At(2));
             _card = new Border { CornerRadius = new CornerRadius(24), Child = layout };
             Content = _card;
@@ -352,7 +352,7 @@ static class WrappedView
             _card.Background = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1), GradientStops = { new GradientStop { Color = U.C(a), Offset = 0 }, new GradientStop { Color = U.C(b), Offset = 1 } } };
             _bars.Children.Clear();
             for (var k = 0; k < _slides.Count; k++)
-                _bars.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = U.W(k <= _i ? .92 : .28) }.At(0, k));
+                _bars.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = U.WW(k <= _i ? .92 : .28) }.At(0, k));
             _face.Children.Clear();
             FrameworkElement el;
             try { el = _slides[_i].Build(); }

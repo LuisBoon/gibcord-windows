@@ -151,7 +151,10 @@ public sealed partial class ChatView : Grid, IDisposable
         _composer = new Composer(this);
         if (tid == 0 && S.DmById(cid) is not null) { _call = new CallBar(sh, cid); _listArea.Add(_call.At(0)); }
         _listArea.Add(_sv.At(1), _pill.At(1), _unreadBar.At(1));
+        _listArea.Add(_fxLayer.At(1));
+        _fxLayer.SizeChanged += (_, e) => _fxLayer.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
         this.Add(_header.At(0), _listArea.At(1), _typingRow.At(2), _composer.At(3));
+        S.Burst += OnBurst;
 
         AllowDrop = true;
         DragOver += (_, e) => { if (_composer.CanAttach && e.DataView.Contains(StandardDataFormats.StorageItems)) { e.AcceptedOperation = DataPackageOperation.Copy; e.DragUIOverride.Caption = "Wyślij na czat"; } };
@@ -177,6 +180,7 @@ public sealed partial class ChatView : Grid, IDisposable
         _composer.SaveDraft();
         _stage?.Dispose();
         _disposed = true;
+        S.Burst -= OnBurst;
         _typingTimer.Stop();
         Sh.C.StoppedTyping(Key);
     }
@@ -359,7 +363,7 @@ public sealed partial class ChatView : Grid, IDisposable
             foreach (var m in pins)
             {
                 var card = U.V(4,
-                    U.H(8, new Avatar(22).Set(S, Sh.C.Api, m.AuthorId, Srv), U.T(S.NameOf(m.AuthorId, Srv), 13, U.Bold, U.B(S.NameColor(m.AuthorId, Srv))), U.T(Format.When(m.CreatedAt), 11, null, Theme.Mu2)),
+                    U.H(8, new Avatar(22).Set(S, Sh.C.Api, m.AuthorId, Srv), U.T(S.NameOf(m.AuthorId, Srv), 13, U.Bold, Theme.Readable(S.NameColor(m.AuthorId, Srv))), U.T(Format.When(m.CreatedAt), 11, null, Theme.Mu2)),
                     U.T(S.PlainText(m, 300), 13, null, Theme.Fg, wrap: true));
                 var b = U.Box(card, Theme.Card, 10, U.Th(12, 10));
                 b.Tapped += async (_, _) => { fly.Hide(); await JumpTo(m.Id); };
@@ -541,6 +545,37 @@ public sealed partial class ChatView : Grid, IDisposable
         }
     }
 
+    /// <summary>6.9.1: warstwa nad listą na wybuchy super reakcji (nie łapie myszy, nie bierze udziału w układaniu wiadomości).</summary>
+    readonly Canvas _fxLayer = new() { IsHitTestVisible = false };
+
+    /// <summary>Ktoś dał super reakcję: wybuch z chipa — po narysowaniu nowej treści, tylko gdy chip jest teraz na ekranie.</summary>
+    void OnBurst(ReactionBurst b)
+    {
+        if (_disposed || b.Key != Key || !Motion.On || Saver.Quiet) return;
+        void Try(int left) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, async () =>
+        {
+            try
+            {
+                var i = _disposed ? -1 : IndexOf(b.MessageId);
+                if (i < 0) return;
+                if (_rep.TryGetElement(i) is not MessageView mv || mv.ChipOf(b.Emoji) is not { ActualWidth: > 0 } chip)
+                {
+                    if (left <= 0) return; // wiadomość poza ekranem
+                    await Task.Delay(60);  // nowa treść jeszcze nie ułożona
+                    Try(left - 1);
+                    return;
+                }
+                var p = chip.TransformToVisual(_fxLayer).TransformPoint(new Windows.Foundation.Point(Math.Min(chip.ActualWidth / 2, 22), chip.ActualHeight / 2));
+                var top = _sv.TransformToVisual(_fxLayer).TransformPoint(default).Y;
+                if (p.Y < top || p.Y > top + _sv.ActualHeight) return; // przewinięte poza ekran
+                Motion.Pop(chip, .78f);
+                SuperUi.Fire(_fxLayer, p.X, p.Y, () => MessageView.ReactionIcon(S, Sh.C.Api, b.Emoji, 22));
+            }
+            catch (Exception ex) { App.Log("Super reakcja: " + ex.Message); }
+        });
+        Try(2);
+    }
+
     int IndexOf(long id)
     {
         for (var i = _rows.Count - 1; i >= 0; i--) if (_rows[i].M.Id == id) return i;
@@ -660,9 +695,9 @@ public sealed partial class ChatView : Grid, IDisposable
         if (err is not null) Sh.Info(err, true);
     }
 
-    public async void React(Message m, string emoji)
+    public async void React(Message m, string emoji, bool super = false)
     {
-        var err = await Sh.C.ToggleReaction(m, emoji);
+        var err = super && SuperUi.On(Sh) ? await Sh.C.SuperReaction(m, emoji) : await Sh.C.ToggleReaction(m, emoji);
         if (err is not null) Sh.Info(err, true);
     }
 

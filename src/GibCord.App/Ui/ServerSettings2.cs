@@ -104,7 +104,7 @@ public sealed partial class ServerSettingsPage
         var d = new AppDialog
         {
             Title = "Podgląd jako rola", Content = new ScrollViewer { Content = body, MaxHeight = 560 }, CloseButtonText = "Zamknij",
-            XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         d.Resources["ContentDialogMaxWidth"] = 700.0;
         _ = Load();
@@ -592,7 +592,7 @@ public sealed partial class ServerSettingsPage
         ["server_update"] = "zmienia ustawienia serwera", ["server_icon"] = "zmienia ikonę serwera", ["server_transfer"] = "przekazuje serwer",
         ["role_create"] = "tworzy rolę", ["role_update"] = "zmienia rolę", ["role_position"] = "przesuwa rolę", ["role_delete"] = "usuwa rolę", ["role_icon"] = "zmienia ikonę roli",
         ["member_role_add"] = "nadaje rolę", ["member_role_remove"] = "zabiera rolę", ["member_kick"] = "wyrzuca", ["member_ban"] = "banuje", ["member_unban"] = "zdejmuje bana",
-        ["member_timeout"] = "wycisza na czas", ["member_nick"] = "zmienia nick", ["voice_moderate"] = "moderuje głos",
+        ["member_timeout"] = "wycisza na czas", ["member_nick"] = "zmienia nick", ["member_profile_clear"] = "czyści opis i baner", ["voice_moderate"] = "moderuje głos",
         ["channel_create"] = "tworzy kanał", ["channel_update"] = "zmienia kanał", ["channel_delete"] = "usuwa kanał", ["channel_overrides"] = "zmienia uprawnienia kanału",
         ["channel_overrides_sync"] = "kopiuje uprawnienia z kategorii", ["category_create"] = "tworzy kategorię", ["category_update"] = "zmienia kategorię", ["category_delete"] = "usuwa kategorię",
         ["category_overrides"] = "zmienia uprawnienia kategorii", ["layout_update"] = "zmienia kolejność kanałów", ["invite_create"] = "tworzy zaproszenie", ["vanity_set"] = "ustawia własny link zaproszenia", ["vanity_remove"] = "usuwa własny link zaproszenia",

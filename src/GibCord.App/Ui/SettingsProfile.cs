@@ -16,6 +16,7 @@ public sealed partial class SettingsPage
         public string? Fx;
         public List<string>? Theme;
         public List<ShowcaseTile> Showcase = [];
+        public NameStyle? Name; // 6.9.1
     }
 
     static bool _catalogAsked;
@@ -41,17 +42,19 @@ public sealed partial class SettingsPage
         var fxLayer = ProfileFx.Layer();
         var miniAv = new Avatar(72, false);
         var miniName = U.T(me.Name, 16, U.Bold);
+        var miniSub = U.T("@" + me.Username, 12, null, Theme.Mu);
         var miniBg = new Border { CornerRadius = new CornerRadius(14), Height = 128 };
-        var mini = new Grid { Height = 128 }.Add(miniBg, U.H(16, miniAv, U.V(2, miniName, U.T("@" + me.Username, 12, null, Theme.Mu))).With(p => { p.Margin = U.Th(26, 0, 0, 0); p.VerticalAlignment = VerticalAlignment.Center; }), fxLayer);
+        var mini = new Grid { Height = 128 }.Add(miniBg, U.H(16, miniAv, U.V(2, miniName, miniSub)).With(p => { p.Margin = U.Th(26, 0, 0, 0); p.VerticalAlignment = VerticalAlignment.Center; }), fxLayer);
         void DrawMini()
         {
             miniAv.Set(S, Api, me.Id).SetDecor(d.Decor, Api);
             if (ProfileLook.ValidTheme(d.Theme))
             {
                 miniBg.Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop { Color = U.C(d.Theme![0]), Offset = 0 }, new GradientStop { Color = U.C(d.Theme[1]), Offset = 1 } }, 90);
-                miniName.Foreground = ProfileLook.IsLight(d.Theme[0], d.Theme[1]) ? U.B("#16121f") : Theme.Fg;
+                miniName.Foreground = ProfileLook.IsLight(d.Theme[0], d.Theme[1]) ? U.B("#16121f") : Theme.OnDark;
+                miniSub.Foreground = ProfileLook.IsLight(d.Theme[0], d.Theme[1]) ? U.Alpha("#16121f", .74) : U.WW(.66);
             }
-            else { miniBg.Background = U.W(.05); miniName.Foreground = Theme.Fg; }
+            else { miniBg.Background = U.W(.05); miniName.Foreground = Theme.Fg; miniSub.Foreground = Theme.Mu; }
         }
         void PlayFx() { if (mini.ActualWidth > 0) ProfileFx.Play(fxLayer, d.Fx, mini.ActualWidth, mini.ActualHeight); }
         DrawMini();
@@ -281,7 +284,7 @@ public sealed partial class SettingsPage
     static User PreviewUser(User me, LookDraft d, string? displayName, string? pronouns, string? bio, string? banner)
     {
         var u = Json.Deserialize<User>(Json.Serialize(me)) ?? new User();
-        u.Decor = d.Decor; u.ProfileFx = d.Fx; u.ProfileTheme = d.Theme is null ? null : [.. d.Theme]; u.Showcase = [.. d.Showcase];
+        u.Decor = d.Decor; u.ProfileFx = d.Fx; u.ProfileTheme = d.Theme is null ? null : [.. d.Theme]; u.Showcase = [.. d.Showcase]; u.NameStyle = d.Name;
         if (displayName is not null) u.DisplayName = displayName.Length == 0 ? null : displayName;
         if (pronouns is not null) u.Pronouns = pronouns;
         if (bio is not null) u.Bio = bio;

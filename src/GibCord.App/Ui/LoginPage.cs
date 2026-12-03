@@ -82,7 +82,7 @@ public sealed class LoginPage : Grid
             _form.Add(U.T(_backTo != 0 ? "TWOJE KONTA NA TYM KOMPUTERZE · WRÓĆ DO" : "TWOJE KONTA NA TYM KOMPUTERZE", 11, U.Bold, Theme.Mu2));
             foreach (var a in saved)
             {
-                var row = U.Row(U.H(10, U.Box(U.T(a.Name.Length > 0 ? a.Name[..1].ToUpperInvariant() : "?", 13, U.Bold, Theme.OnAccent), U.B(a.Color), 16, U.Th(9, 4)),
+                var row = U.Row(U.H(10, U.Box(U.T(a.Name.Length > 0 ? a.Name[..1].ToUpperInvariant() : "?", 13, U.Bold, Theme.OnColor), U.B(a.Color), 16, U.Th(9, 4)),
                     U.V(0, U.T(a.Name, 13.5, U.Semi), U.T("@" + a.Username, 11.5, null, Theme.Mu))), () => _ = _w.ResumeAccount(a.Id), false, 10, U.Th(8, 6), U.Th(0, 1));
                 _form.Add(row);
             }

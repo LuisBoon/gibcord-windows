@@ -340,7 +340,7 @@ static class RadioUi
         {
             Title = radio ? "Dodaj do radia" : "Radio na kanale",
             Content = U.V(8, U.T(text, 13, null, Theme.Mu, wrap: true), box, U.T("Muzykę wrzuconą na czat (MP3, OGG, M4A, WAV, FLAC) puścisz przyciskiem „Puść w radiu” pod plikiem.", 11.5, null, Theme.Mu2, wrap: true)).With(p => p.Width = 400),
-            PrimaryButtonText = radio ? "Do kolejki" : "Włącz radio", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = radio ? "Do kolejki" : "Włącz radio", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         var ids = box.Text.Split(['\n', '\r', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries).Select(WatchUi.VideoIdOf).Where(x => x is not null).Select(x => x!).Distinct().Take(20).ToList();

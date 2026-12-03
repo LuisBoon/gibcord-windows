@@ -124,6 +124,10 @@ public sealed class Prefs
     public bool OverlayMessages { get; set; } = true;
     /// <summary>Motyw kolorów (zapamiętany lokalnie, żeby działał od pierwszej klatki; źródło prawdy: me.settings.theme).</summary>
     public string Theme { get; set; } = "glass";
+    /// <summary>6.9.1: własny motyw (akcent i tło) i ikona aplikacji — kopie z konta, żeby działały od pierwszej klatki (też na ekranie logowania).</summary>
+    public string ThemeAc { get; set; } = CustomTheme.Default.Ac;
+    public string ThemeBg { get; set; } = CustomTheme.Default.Bg;
+    public string AppIcon { get; set; } = "domyslna";
     /// <summary>Skróty Ctrl+Shift+M / Ctrl+Shift+D działające w całym systemie (tylko w trakcie rozmowy).</summary>
     public bool GlobalShortcuts { get; set; } = true;
     /// <summary>Rozmiar tekstu wiadomości: 13 (mały), 14.5 (zwykły), 16.5 (duży), 18 (bardzo duży).</summary>

@@ -730,7 +730,7 @@ public sealed class Shell : Grid
         var d = new AppDialog
         {
             Title = "Skróty klawiszowe", Content = new ScrollViewer { Content = list, MaxHeight = 460 }.With(s => s.Width = 480), CloseButtonText = "Zamknij",
-            XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         await d.ShowAsync();
     }
@@ -843,7 +843,7 @@ public sealed class Shell : Grid
         {
             Background = error ? U.B("#F0b8364f") : Theme.Toast, CornerRadius = new CornerRadius(12), Padding = U.Th(16, 10),
             BorderBrush = U.W(.14), BorderThickness = U.Th(1), MaxWidth = 520,
-            Child = U.HG(10, U.I(error ? "" : "", 15), U.T(msg, 13.5, U.Semi, wrap: true)),
+            Child = U.HG(10, U.I(error ? "" : "", 15, error ? Theme.OnDark : null), U.T(msg, 13.5, U.Semi, error ? Theme.OnDark : null, wrap: true)),
         };
         _toasts.Children.Add(b);
         while (_toasts.Children.Count > 3) _toasts.Children.RemoveAt(0);
@@ -955,7 +955,7 @@ public sealed class Shell : Grid
             var d = new AppDialog
             {
                 Title = "Co nowego w GibCordzie", Content = new ScrollViewer { Content = panel, MaxHeight = 520 }, PrimaryButtonText = "Super!",
-                SecondaryButtonText = "Cała historia zmian", XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+                SecondaryButtonText = "Cała historia zmian", XamlRoot = XamlRoot, RequestedTheme = Theme.El,
             };
             var res = await d.ShowAsync();
             try { await C.Api.WhatsNewSeen(); } catch { }
@@ -973,10 +973,10 @@ public sealed class Shell : Grid
         _annBar.Background = warn ? U.B("#E6b8364f") : U.B("#E62a5a6e");
         _annBar.Padding = U.Th(14, 6, 6, 6);
         _annBar.Child = new Grid().Cols("auto", "*", "auto").Add(
-            U.I("\uE789", 15).With(i => i.Margin = U.Th(0, 0, 10, 0)).At(0, 0),
-            new TextBlock { TextWrapping = TextWrapping.Wrap, FontFamily = Theme.Font, FontSize = 13, Foreground = Theme.Fg, VerticalAlignment = VerticalAlignment.Center }
+            U.I("\uE789", 15, Theme.OnDark).With(i => i.Margin = U.Th(0, 0, 10, 0)).At(0, 0),
+            new TextBlock { TextWrapping = TextWrapping.Wrap, FontFamily = Theme.Font, FontSize = 13, Foreground = Theme.OnDark, VerticalAlignment = VerticalAlignment.Center }
                 .With(t => { t.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "Ogłoszenie GibCorda: ", FontWeight = U.Bold }); t.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = a.Text }); }).At(0, 1),
-            U.IconButton(G.Close, "Zamknij", () => { App.Prefs.AnnouncementSeen = a.At ?? 0; App.Prefs.Save(); _annBar.Visibility = Visibility.Collapsed; }, 12, 28).At(0, 2));
+            U.IconButton(G.Close, "Zamknij", () => { App.Prefs.AnnouncementSeen = a.At ?? 0; App.Prefs.Save(); _annBar.Visibility = Visibility.Collapsed; }, 12, 28, Theme.OnDarkMu).At(0, 2));
         _annBar.Visibility = Visibility.Visible;
     }
 
@@ -985,7 +985,7 @@ public sealed class Shell : Grid
     {
         var text = U.V(2, U.T(title, 13.5, U.Bold), U.T(sub, 12.5, null, Theme.Mu, wrap: true));
         text.MaxWidth = 380;
-        var ico = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = U.B("#2EFFD36E"), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "!", FontWeight = U.Bold, FontSize = 13, Foreground = U.B("#FFD36E"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        var ico = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = U.B("#2EFFD36E"), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "!", FontWeight = U.Bold, FontSize = 13, Foreground = Theme.Yellow, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         var row = U.H(12, ico, text);
         var b = new Border
         {
@@ -1038,7 +1038,7 @@ public sealed class Shell : Grid
             U.T($"Nowa wersja GibCorda ({version}) jest gotowa.", 13, U.Semi, Theme.OnAccent).At(0, 0),
             new Button
             {
-                Content = U.T("Uruchom ponownie", 12.5, U.Bold, Theme.Fg), Background = U.B("#2a1630"), CornerRadius = new CornerRadius(8),
+                Content = U.T("Uruchom ponownie", 12.5, U.Bold, Theme.OnDark), Background = U.B("#2a1630"), CornerRadius = new CornerRadius(8),
                 Padding = U.Th(12, 4), BorderThickness = U.Th(0),
             }.With(b => b.Click += (_, _) => { if (Updater.Restart() is { } err) Info(err, true); }).At(0, 1));
         _updateBar.Visibility = Visibility.Visible;
@@ -1087,6 +1087,9 @@ public sealed class Shell : Grid
     public void DemoConfirm() => _ = M.Confirm(this, "Usunąć wiadomość?", "Tej operacji nie da się cofnąć. Wiadomość zniknie u wszystkich.", "Usuń");
 
     /// <summary>Zrzut w CI: karta profilu na środku (dymki nie trafiają na zrzut okna).</summary>
+    /// <summary>6.9.1: zrzut CI — okienko wyboru dźwięku wejścia.</summary>
+    public void DemoEntrancePicker(long serverId) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _settings?.DemoPickEntrance(serverId.ToString()));
+
     public void ShowProfileDemo()
     {
         if (ProfileCard.Build(this, Demo.OlaId, CloseOverlay) is { } card)

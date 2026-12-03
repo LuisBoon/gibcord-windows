@@ -50,11 +50,11 @@ public sealed class PipWindow : Window
         var name = sh.S.NameOf(uid, srv);
         Title = $"GibCord — {name} nadaje";
         ExtendsContentIntoTitleBar = true;
-        try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "gibcord.ico")); } catch { }
+        try { AppWindow.SetIcon(AppIcon.Ico); } catch { }
         var tb = AppWindow.TitleBar;
         tb.ButtonBackgroundColor = Colors.Transparent;
         tb.ButtonInactiveBackgroundColor = Colors.Transparent;
-        tb.ButtonForegroundColor = Theme.FgC;
+        tb.ButtonForegroundColor = U.C("#f6f2fb");
         tb.ButtonHoverBackgroundColor = U.C("#1Affffff");
         var p = OverlappedPresenter.Create();
         p.IsAlwaysOnTop = true;
@@ -70,9 +70,9 @@ public sealed class PipWindow : Window
         AppWindow.MoveAndResize(new RectInt32(area.X + area.Width - w - (int)(24 * scale), area.Y + area.Height - h - (int)(24 * scale), w, h));
 
         var drag = new Grid { Height = 32, Background = U.B("#cc120c22") }.Cols("auto", "*");
-        drag.Add(U.H(8, new Avatar(20).Set(sh.S, sh.C.Api, uid, srv), U.T($"{name} nadaje ekran", 12.5, U.Semi)).With(x => { x.Margin = U.Th(10, 0, 0, 0); x.VerticalAlignment = VerticalAlignment.Center; }).At(0, 0));
-        var back = U.IconButton("\uE72B", "Wróć do GibCorda", () => { _sh.W.BringToFront(); }, 13, 28);
-        var stop = U.IconButton("\uE711", "Przestań oglądać", () => { _sh.C.Voice.Unwatch(_uid); _sh.RefreshVoice(); Close(); }, 13, 28);
+        drag.Add(U.H(8, new Avatar(20).Set(sh.S, sh.C.Api, uid, srv), U.T($"{name} nadaje ekran", 12.5, U.Semi, Theme.OnDark)).With(x => { x.Margin = U.Th(10, 0, 0, 0); x.VerticalAlignment = VerticalAlignment.Center; }).At(0, 0));
+        var back = U.IconButton("\uE72B", "Wróć do GibCorda", () => { _sh.W.BringToFront(); }, 13, 28, Theme.OnDarkMu);
+        var stop = U.IconButton("\uE711", "Przestań oglądać", () => { _sh.C.Voice.Unwatch(_uid); _sh.RefreshVoice(); Close(); }, 13, 28, Theme.OnDarkMu);
         var tools = new Border
         {
             Background = U.B("#99120c22"), CornerRadius = new CornerRadius(8), Padding = U.Th(4, 2), Margin = U.Th(8),

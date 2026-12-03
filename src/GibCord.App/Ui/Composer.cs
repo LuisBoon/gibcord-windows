@@ -22,7 +22,7 @@ public sealed partial class Composer : StackPanel
     public const double BarHeight = 52;
     /// <summary>Odstęp kart na dole okna od jego dolnej krawędzi.</summary>
     public const double BottomGap = 12;
-    readonly Border _bar = new() { Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(12, 12, 0, 0), Background = U.B("#4D0A0618"), Padding = U.Th(14, 6, 8, 6) };
+    readonly Border _bar = new() { Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(12, 12, 0, 0), Background = Theme.Card, Padding = U.Th(14, 6, 8, 6) };
     readonly StackPanel _files = new() { Orientation = Orientation.Horizontal, Spacing = 8, Visibility = Visibility.Collapsed, Padding = U.Th(12, 10, 12, 4) };
     readonly Border _blocked = new() { Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(14), Background = U.W(.05), Padding = U.Th(16, 8), Margin = U.Th(16, 4, 16, BottomGap), MinHeight = BarHeight };
     readonly TextBlock _hint = U.T("", 11, null, Theme.Mu2);
@@ -137,7 +137,7 @@ public sealed partial class Composer : StackPanel
         var wrap = U.V(0, _hint.With(h => { h.Margin = U.Th(4, 0, 0, 4); h.Visibility = Visibility.Collapsed; }), _schedBar.Root, _bar, _frame, _recBar);
         wrap.Margin = U.Th(16, 2, 16, BottomGap);
         this.Add(wrap, _blocked);
-        _suggest.Child = new Border { Child = _suggestList, Background = U.B("#F5281f40"), CornerRadius = new CornerRadius(12), BorderBrush = U.W(.14), BorderThickness = U.Th(1), Width = 320 };
+        _suggest.Child = new Border { Child = _suggestList, Background = Theme.Surface, CornerRadius = new CornerRadius(12), BorderBrush = U.W(.14), BorderThickness = U.Th(1), Width = 320 };
         Loaded += (_, _) => { _suggest.XamlRoot = XamlRoot; _v.Sh.S.Changed += OnStoreChanged; RefreshLater(); };
         Unloaded += (_, _) => _v.Sh.S.Changed -= OnStoreChanged;
         RefreshState();

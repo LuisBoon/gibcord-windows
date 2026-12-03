@@ -117,7 +117,7 @@ public sealed class FriendsView : Grid
             };
             var actions = U.H(6);
             Button Round(string glyph, string tip, Action a, Microsoft.UI.Xaml.Media.Brush? fg = null) =>
-                U.IconButton(glyph, tip, a, 15, 36, fg).With(b => { b.Background = U.B("#4D0A0618"); b.CornerRadius = new CornerRadius(18); });
+                U.IconButton(glyph, tip, a, 15, 36, fg).With(b => { b.Background = Theme.Card; b.CornerRadius = new CornerRadius(18); });
             if (f.Status == "incoming")
             {
                 actions.Add(Round("", "Przyjmij", async () => { var e = await _sh.C.AcceptFriend(uid); if (e is not null) _sh.Info(e, true); }, Theme.Green));

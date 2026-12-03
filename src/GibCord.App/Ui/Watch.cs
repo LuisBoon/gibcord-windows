@@ -311,7 +311,7 @@ static partial class WatchUi
         var d = new AppDialog
         {
             Title = queue ? "Dodaj do kolejki" : "Oglądajcie razem", Content = U.V(8, U.T("Wszyscy w rozmowie zobaczą ten sam film w tym samym momencie.", 13, null, Theme.Mu, wrap: true), box, title).With(p => p.Width = 380),
-            PrimaryButtonText = queue ? "Dodaj" : "Oglądaj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = queue ? "Dodaj" : "Oglądaj", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         var id = VideoIdOf(box.Text);

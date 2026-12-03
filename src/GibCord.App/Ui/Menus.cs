@@ -44,7 +44,7 @@ static class M
         var d = new AppDialog
         {
             Title = title, Content = text, PrimaryButtonText = ok, CloseButtonText = "Anuluj",
-            DefaultButton = ContentDialogButton.Close, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            DefaultButton = ContentDialogButton.Close, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         return await d.ShowAsync() == ContentDialogResult.Primary;
     }
@@ -180,7 +180,7 @@ static class StatusMenu
             var d = new AppDialog
             {
                 Title = "Opis statusu", Content = U.V(10, box, clear).With(p => p.Width = 340), PrimaryButtonText = "Zapisz", SecondaryButtonText = "Wyczyść", CloseButtonText = "Anuluj",
-                DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+                DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
             };
             await M.WaitNoDialog(sh.XamlRoot);
             var r = await d.ShowAsync();
@@ -319,7 +319,7 @@ static class AddServerDialog
         var d = new AppDialog
         {
             Title = "Dodaj serwer", Content = new ScrollViewer { Content = panel, MaxHeight = 600 }, PrimaryButtonText = "Dołącz", SecondaryButtonText = "Załóż serwer", CloseButtonText = "Anuluj",
-            DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         var r = await d.ShowAsync();
         try

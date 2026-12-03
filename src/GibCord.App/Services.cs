@@ -129,6 +129,43 @@ public static class Badge
     }
 }
 
+/// <summary>
+/// 6.9.1 (5C): ikona aplikacji — Gibek w sześciu kolorach (settings.appIcon): okno, pasek zadań i zasobnik. Pliki: Assets/Ikony (tools/wyglad/ikony.mjs).
+/// Skróty na pulpicie i w menu Start zostają z ikoną domyślną; wersja ze Sklepu może na pasku zadań pokazywać ikonę paczki (tak decyduje Windows).
+/// </summary>
+public static class AppIcon
+{
+    public static string Id { get; private set; } = "domyslna";
+    static string Asset(params string[] p) => Path.Combine([AppContext.BaseDirectory, "Assets", .. p]);
+    static bool Own => Id != "domyslna";
+    /// <summary>Ikona okna (też okienka transmisji i aktualizacji).</summary>
+    public static string Ico => Own ? Asset("Ikony", Id + ".ico") : Asset("gibcord.ico");
+    internal static string TrayFile => Own ? Path.Combine("Ikony", Id + ".ico") : "tray.ico";
+    internal static string TrayUnreadFile => Own ? Path.Combine("Ikony", Id + "-nowe.ico") : "tray-unread.ico";
+    /// <summary>Obrazek do wyboru w ustawieniach.</summary>
+    public static Uri Picture(string id) => new(id == "domyslna" ? Asset("gibcord.png") : Asset("Ikony", id + ".png"));
+
+    /// <summary>Tylko zapamiętuje wybór (nieznany albo bez pliku = domyślna). Zwraca, czy coś się zmieniło.</summary>
+    public static bool Use(string? id)
+    {
+        var want = GibCord.Core.Themes.NormalizeIcon(id);
+        if (want != "domyslna" && !File.Exists(Asset("Ikony", want + ".ico"))) want = "domyslna";
+        if (want == Id) return false;
+        Id = want;
+        return true;
+    }
+
+    /// <summary>Zmiana w działającej aplikacji: okno główne i zasobnik.</summary>
+    public static void Set(MainWindow w, string? id)
+    {
+        if (!Use(id)) return;
+        App.Prefs.AppIcon = Id;
+        App.Prefs.Save();
+        try { w.AppWindow.SetIcon(Ico); } catch (Exception ex) { App.Log("Ikona okna: " + ex.Message); }
+        try { Tray.ReloadIcons(); } catch (Exception ex) { App.Log("Ikona zasobnika: " + ex.Message); }
+    }
+}
+
 public sealed class RelayCommand(Action run) : ICommand
 {
     public event EventHandler? CanExecuteChanged { add { } remove { } }
@@ -188,8 +225,8 @@ public static partial class Tray
         try
         {
             _w = w;
-            _icon = LoadIco("tray.ico");
-            _iconUnread = LoadIco("tray-unread.ico");
+            _icon = LoadIco(AppIcon.TrayFile);
+            _iconUnread = LoadIco(AppIcon.TrayUnreadFile);
             _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
             _proc = WndProc;
             SetWindowSubclass(w.Hwnd, _proc, (UIntPtr)17, UIntPtr.Zero);
@@ -258,6 +295,19 @@ public static partial class Tray
         _tip = unread ? $"GibCord — nieprzeczytane: {n}" : "GibCord";
         var d = Data();
         Shell_NotifyIconW(NIM_MODIFY, ref d);
+    }
+
+    /// <summary>6.9.1: inna ikona aplikacji — podmiana w zasobniku (stara znika dopiero, gdy nowa się wczytała).</summary>
+    public static void ReloadIcons()
+    {
+        if (_w is null) return;
+        IntPtr a = LoadIco(AppIcon.TrayFile), b = LoadIco(AppIcon.TrayUnreadFile);
+        if (a == IntPtr.Zero || b == IntPtr.Zero) { App.Log("Zasobnik: nie ma pliku ikony " + AppIcon.Id); if (a != IntPtr.Zero) DestroyIcon(a); if (b != IntPtr.Zero) DestroyIcon(b); return; }
+        IntPtr oldA = _icon, oldB = _iconUnread;
+        _icon = a; _iconUnread = b;
+        if (_added) { var d = Data(); Shell_NotifyIconW(NIM_MODIFY, ref d); }
+        if (oldA != IntPtr.Zero) DestroyIcon(oldA);
+        if (oldB != IntPtr.Zero) DestroyIcon(oldB);
     }
 
     public static void Dispose()

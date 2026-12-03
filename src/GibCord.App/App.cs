@@ -42,7 +42,10 @@ public sealed class App : Application, IXamlMetadataProvider
             Directory.CreateDirectory(DataDir);
             Prefs = Prefs.Load(DataDir);
             GibCord.Core.GibCordApi.UserAgent = "GibCord-Windows/" + Updater.Version; // pełna wersja (np. 6.0.10) — panel admina: kto ma którą
-            Ui.Theme.Apply(Prefs.Theme);
+            // 6.9.1: --motyw ID [--kolory #akcent,#tło] — zrzuty CI w dowolnym motywie, bez zapisu w ustawieniach
+            var colors = Options.Arg("--kolory")?.Split(',');
+            Ui.Theme.Apply(Options.Arg("--motyw") ?? Prefs.Theme, colors is { Length: 2 } ? new(colors[0], colors[1]) : new(Prefs.ThemeAc, Prefs.ThemeBg));
+            AppIcon.Use(Prefs.AppIcon);
             Log("OnLaunched: okno");
             Window = new MainWindow();
             Log("OnLaunched: start");

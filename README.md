@@ -38,4 +38,4 @@ Serwer pozwala na 10 logowań na minutę z jednego adresu.
 - GitHub Actions (`.github/workflows/build.yml`) buduje przy każdym pushu, robi zrzuty ekranu z trybu pokazowego (`GibCord.exe --demo --view chat --screenshot plik.png`) i instalator. Tag `v6.0.0-beta.N` publikuje wydanie z automatycznymi aktualizacjami.
 
 Dane aplikacji: `%LocalAppData%\GibCord6-dane` (sesja zaszyfrowana kluczem konta Windows, pamięć podręczna, ustawienia, dziennik).
-Czcionka Sora: licencja SIL OFL (`src/GibCord.App/Assets/Fonts/OFL.txt`). RNNoise: licencja BSD-3-Clause (`licenses/rnnoise-COPYING.txt` w aplikacji).
+Czcionki Sora oraz (nicki, 6.9.1) Fredoka, Pixelify Sans, Patrick Hand i Nunito: licencja SIL OFL (pliki `*OFL.txt` w `src/GibCord.App/Assets/Fonts`). Pliki nicków i ikony aplikacji robią skrypty `tools/wyglad/czcionki.mjs` i `tools/wyglad/ikony.mjs` z plików strony. RNNoise: licencja BSD-3-Clause (`licenses/rnnoise-COPYING.txt` w aplikacji).

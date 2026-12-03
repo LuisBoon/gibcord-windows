@@ -10,6 +10,7 @@ static class ServerProfile
 {
     public static async void Show(Shell sh, Server srv)
     {
+        if (sh.C.Feature("serverProfiles")) { SettingsPage.WantServerProfile = srv.Id; sh.ShowSettings("profile"); return; } // 6.9.1: pełny profil na serwerze
         var s = sh.S;
         var me = s.MemberOf(srv, s.Me.Id);
         var nick = new TextBox { Text = me?.Nick ?? "", PlaceholderText = s.Me.Name, MaxLength = 32 };
@@ -39,7 +40,7 @@ static class ServerProfile
         d = new AppDialog
         {
             Title = "Mój profil na serwerze", Content = content.With(p => p.Width = 380), PrimaryButtonText = "Zapisz nick", CloseButtonText = "Zamknij",
-            DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary || nick.Text.Trim() == (me?.Nick ?? "")) return;
         try { await sh.C.Api.SetNick(srv.Id, 0, nick.Text); sh.Info("Nick zapisany"); }
@@ -79,7 +80,7 @@ static class ServerProfile
         var d = new AppDialog
         {
             Title = "Wybierz role", Content = new ScrollViewer { Content = panel, MaxHeight = 480 }, CloseButtonText = "Gotowe",
-            XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         await d.ShowAsync();
     }

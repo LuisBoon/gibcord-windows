@@ -58,7 +58,7 @@ static class PrivacyUi
         var d = new AppDialog
         {
             Title = zmiana ? "Nowa wersja regulaminu" : "Regulamin GibCorda", Content = body, PrimaryButtonText = "Akceptuję", CloseButtonText = "Później",
-            DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark, Danger = false, Glyph = "",
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El, Danger = false, Glyph = "",
         };
         d.PrimaryButtonClick += async (_, e) =>
         {

@@ -36,7 +36,7 @@ static class Levels
                 var g = new Grid { Padding = U.Th(10, 6) }.Cols("44", "auto", "*", "auto").Add(
                     U.T(medal, rank <= 3 ? 20 : 13, U.Bold, Theme.Mu).With(t => t.HorizontalAlignment = HorizontalAlignment.Center).At(0, 0),
                     new Avatar(32).Set(sh.S, sh.C.Api, uid, srv).At(0, 1),
-                    U.V(1, U.T(sh.S.NameOf(uid, srv), 14, U.Bold, U.B(sh.S.NameColor(uid, srv))),
+                    U.V(1, U.T(sh.S.NameOf(uid, srv), 14, U.Bold, Theme.Readable(sh.S.NameColor(uid, srv))),
                         U.T($"{e.Long("messages") ?? 0} {Format.Plural(e.Long("messages") ?? 0, "wiadomość", "wiadomości", "wiadomości")} · {e.Long("voiceMinutes") ?? 0} min w rozmowach", 11.5, null, Theme.Mu2)).With(p => p.Margin = U.Th(12, 0)).At(0, 2),
                     U.V(0, U.T($"poziom {lvl}", 13, U.Bold, Theme.Yellow), U.T($"{e.Long("xp") ?? 0} XP", 11, null, Theme.Mu2)).With(p => p.HorizontalAlignment = HorizontalAlignment.Right).At(0, 3));
                 list.Add(new Border { Child = g, Background = me ? Theme.AccentA(.1) : U.W(.035), CornerRadius = new CornerRadius(10) });

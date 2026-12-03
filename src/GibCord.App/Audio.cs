@@ -227,7 +227,29 @@ public static class Sfx
     static readonly Dictionary<string, byte[]> Cache = [];
     static int _playing;
 
-    public static async void Play(Uri? url, double volume, string deviceId)
+    /// <summary>6.9.1: ucięcie po <c>maxMs</c> z krótkim ściszeniem na końcu (dźwięk wejścia).</summary>
+    sealed class Cut(ISampleProvider src, int maxMs) : ISampleProvider
+    {
+        long _pos;
+        public WaveFormat WaveFormat => src.WaveFormat;
+        public int Read(float[] buffer, int offset, int count)
+        {
+            var n = src.Read(buffer, offset, count);
+            double perMs = WaveFormat.SampleRate * WaveFormat.Channels / 1000.0;
+            if ((_pos + n) / perMs > maxMs - GibCord.Core.EntranceRules.FadeMs)
+                for (var i = 0; i < n; i++)
+                {
+                    var ms = (_pos + i) / perMs;
+                    if (ms >= maxMs) { n = i; break; }
+                    buffer[offset + i] *= (float)GibCord.Core.EntranceRules.Gain(ms, maxMs);
+                }
+            _pos += n;
+            return n;
+        }
+    }
+
+    /// <param name="maxMs">0 = cały dźwięk (soundboard).</param>
+    public static async void Play(Uri? url, double volume, string deviceId, int maxMs = 0, CancellationToken stop = default)
     {
         if (url is null || Options.Demo || volume <= 0) return;
         if (Interlocked.Increment(ref _playing) > 4) { Interlocked.Decrement(ref _playing); return; } // naraz najwyżej 4
@@ -245,13 +267,13 @@ public static class Sfx
             {
                 using var ms = new MemoryStream(bytes);
                 using var reader = new StreamMediaFoundationReader(ms);
-                var vol = new NAudio.Wave.SampleProviders.VolumeSampleProvider(reader.ToSampleProvider()) { Volume = (float)Math.Clamp(volume, 0, 2) };
+                var vol = new NAudio.Wave.SampleProviders.VolumeSampleProvider(maxMs > 0 ? new Cut(reader.ToSampleProvider(), maxMs) : reader.ToSampleProvider()) { Volume = (float)Math.Clamp(volume, 0, 2) };
                 var dev = AudioDevices.Get(deviceId, DataFlow.Render);
                 using var o = dev is null ? new WasapiOut(AudioClientShareMode.Shared, 80) : new WasapiOut(dev, AudioClientShareMode.Shared, true, 80);
                 o.Init(vol);
                 o.Play();
                 var end = Environment.TickCount64 + 15000;
-                while (o.PlaybackState == PlaybackState.Playing && Environment.TickCount64 < end) Thread.Sleep(30);
+                while (o.PlaybackState == PlaybackState.Playing && Environment.TickCount64 < end && !stop.IsCancellationRequested) Thread.Sleep(30);
             });
         }
         catch (Exception ex) { App.Log("Soundboard: " + ex.Message); }
@@ -417,6 +439,7 @@ public sealed class VoiceHost
         c.VoiceChanged += Sync;
         c.Store.Changed += ch => { if (ch.Kind is ChangeKind.Voice or ChangeKind.All) MembersChanged(); };
         c.SoundPlayed += s => Sfx.Play(c.Api.Abs(s.Url), s.Volume * c.Voice.Options.OutputVolume, c.Voice.Options.OutputDevice);
+        c.EntrancePlayed += s => Sfx.Play(c.Api.Abs(s.Url), s.Volume * c.Voice.Options.OutputVolume, c.Voice.Options.OutputDevice, s.MaxMs); // 6.9.1: głośność jak soundboard
     }
 
     public string? AudioError => _io.Error;

@@ -667,7 +667,7 @@ public sealed partial class AdminMail : Grid
         {
             Title = reply is not null ? "Odpowiedź" : fwd is not null ? "Przekaż dalej" : "Nowa wiadomość",
             Content = new ScrollViewer { Content = body, MaxHeight = 620 }, PrimaryButtonText = "Wyślij", CloseButtonText = "Anuluj",
-            DefaultButton = ContentDialogButton.None, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            DefaultButton = ContentDialogButton.None, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         d.Resources["ContentDialogMaxWidth"] = 700.0;
         var sending = false;

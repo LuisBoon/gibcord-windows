@@ -55,7 +55,7 @@ static class TrayMenu
         items.Add(U.HLine(.08).With(l => l.Margin = U.Th(6, 4)));
         items.Add(Item("", "Zamknij GibCord", w.Quit));
 
-        var root = new Grid { Background = Theme.Surface, Padding = U.Th(6), BorderBrush = U.W(.12), BorderThickness = U.Th(1), RequestedTheme = ElementTheme.Dark };
+        var root = new Grid { Background = Theme.Surface, Padding = U.Th(6), BorderBrush = U.W(.12), BorderThickness = U.Th(1), RequestedTheme = Theme.El };
         root.Children.Add(items);
         root.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) { e.Handled = true; Run(() => { }); } };
 

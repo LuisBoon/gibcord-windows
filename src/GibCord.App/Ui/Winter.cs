@@ -121,7 +121,7 @@ sealed class Snow : Canvas
         for (var i = 0; i < n; i++)
         {
             var d = 2 + _rnd.NextDouble() * 3.6;
-            var e = new Ellipse { Width = d, Height = d, Fill = U.W(.35 + _rnd.NextDouble() * .5) };
+            var e = new Ellipse { Width = d, Height = d, Fill = Theme.Light ? U.Alpha("#6ea6d8", .35 + _rnd.NextDouble() * .4) : U.W(.35 + _rnd.NextDouble() * .5) };
             Children.Add(e);
             var x = (float)(_rnd.NextDouble() * w);
             if (still || comp is null)

@@ -367,8 +367,8 @@ sealed class VoiceTile : Grid
         if (vm.Muted || vm.ServerMuted || vm.Suppressed) icons.Add(U.I(G.MicOff, 13, Theme.Red));
         if (vm.Deafened || vm.ServerDeafened) icons.Add(U.I(G.SpeakerOff, 13, Theme.Red));
         if (VoiceFxUi.Badge(vm.Fx) is { } fxb) icons.Add(fxb); // 6.2
-        var name = U.T(sh.S.NameOf(vm.UserId, srv) + (me ? " (Ty)" : ""), 12.5, U.Semi);
-        var label = new Border { Background = U.B("#99120c22"), CornerRadius = new CornerRadius(8), Padding = U.Th(8, 3), Margin = U.Th(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Child = U.H(6, name, icons) };
+        var name = NameView.Of(sh.S, vm.UserId, srv, sh.S.NameOf(vm.UserId, srv) + (me ? " (Ty)" : ""), 12.5, U.Semi, Theme.Fg, NameView.VideoSurf); // 6.9.1: styl nicku
+        var label = new Border { Background = Theme.OverVideo, CornerRadius = new CornerRadius(8), Padding = U.Th(8, 3), Margin = U.Th(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Child = U.H(6, name, icons) };
         var center = new Grid().Add(avBox);
         this.Add(_frame, center, new Border { CornerRadius = new CornerRadius(12), Margin = U.Th(2), Child = Video }, label);
         if (vm.Streaming && !me && !sh.C.Voice.IsWatching(vm.UserId) && sh.C.StreamPreviews.ContainsKey(vm.UserId))
@@ -441,7 +441,7 @@ public sealed class VoiceView : Grid, IDisposable
         _sh = sh;
         _cid = cid;
         this.Rows(compact ? "0" : "48", "*", "auto");
-        if (compact) { _controls.Padding = U.Th(0, 6, 0, 10); Background = U.B("#40080414"); }
+        if (compact) { _controls.Padding = U.Th(0, 6, 0, 10); Background = Theme.Light ? Theme.Card : U.B("#40080414"); }
         this.Add(_header.At(0), _stage.At(1), _controls.At(2));
         _tick = DispatcherQueue.CreateTimer();
         _tick.Interval = TimeSpan.FromMilliseconds(66);
@@ -575,8 +575,8 @@ public sealed class VoiceView : Grid, IDisposable
             var pip = U.IconButton("\uE8A7", PipWindow.IsOpenFor(watched.UserId) ? "Zamknij okienko na wierzchu" : "Okienko na wierzchu (oglądaj nad innymi programami)", () => { if (_sh.FocusMode) _sh.ToggleFocus(); PipWindow.Toggle(_sh, watched.UserId); Refresh(); }, 15, 30);
             var tools = U.H(8, U.I(G.Speaker, 14, Theme.Mu), vol, pip, full, stop);
             tools.Padding = U.Th(10, 2, 6, 2);
-            big.Add(new Border { Background = U.B("#99120c22"), CornerRadius = new CornerRadius(8), Padding = U.Th(10, 4), Margin = U.Th(10), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Child = who });
-            big.Add(new Border { Background = U.B("#99120c22"), CornerRadius = new CornerRadius(10), Child = tools, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = U.Th(10) });
+            big.Add(new Border { Background = Theme.OverVideo, CornerRadius = new CornerRadius(8), Padding = U.Th(10, 4), Margin = U.Th(10), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Child = who });
+            big.Add(new Border { Background = Theme.OverVideo, CornerRadius = new CornerRadius(10), Child = tools, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = U.Th(10) });
             _stage.Add(big.At(0));
             var strip = U.H(10);
             strip.Padding = U.Th(16, 0, 16, 8);
@@ -719,7 +719,7 @@ public sealed class CallBar : Grid
     readonly Shell _sh;
     readonly long _cid;
     readonly List<(long Uid, Avatar Av)> _avs = [];
-    readonly Border _b = new() { Background = U.B("#33120c22"), BorderBrush = Theme.Line, BorderThickness = U.Th(0, 0, 0, 1) };
+    readonly Border _b = new() { Background = Theme.Strip, BorderBrush = Theme.Line, BorderThickness = U.Th(0, 0, 0, 1) };
 
     public CallBar(Shell sh, long cid)
     {
@@ -851,7 +851,7 @@ static class VoiceSettings
         var dlg = new AppDialog
         {
             Title = "Głos i dźwięk", Content = new ScrollViewer { Content = panel, MaxHeight = 560, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
-            CloseButtonText = "Gotowe", XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            CloseButtonText = "Gotowe", XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         if (GibCord.App.Options.Demo && GibCord.App.Options.View == "glos" && dlg.Content is ScrollViewer dsv) Dialogs.DemoScrollToEnd(dsv); // zrzut: tłumienie szumów na dole okna
         dlg.PreviewKeyDown += (_, e) =>

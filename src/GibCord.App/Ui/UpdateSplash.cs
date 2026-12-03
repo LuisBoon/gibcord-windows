@@ -29,7 +29,7 @@ public sealed class UpdateSplash : Window
         ver.HorizontalAlignment = HorizontalAlignment.Center;
         ver.VerticalAlignment = VerticalAlignment.Bottom;
         ver.Margin = U.Th(0, 0, 0, 12);
-        var root = new Grid();
+        var root = new Grid { RequestedTheme = Theme.El };
         root.Children.Add(Theme.Backdrop());
         root.Children.Add(box);
         root.Children.Add(ver);
@@ -42,7 +42,7 @@ public sealed class UpdateSplash : Window
         var (root, text, bar) = Build(96);
         _text = text; _bar = bar;
         Content = root;
-        try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "gibcord.ico")); } catch { }
+        try { AppWindow.SetIcon(AppIcon.Ico); } catch { }
         if (AppWindow.Presenter is OverlappedPresenter op)
         {
             op.IsResizable = false; op.IsMaximizable = false; op.IsMinimizable = false;

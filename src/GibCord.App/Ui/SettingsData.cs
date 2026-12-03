@@ -140,7 +140,7 @@ public sealed partial class SettingsPage
         var d = new AppDialog
         {
             Title = "Usunąć konto?", Content = body, PrimaryButtonText = "Usuń konto za 14 dni", CloseButtonText = "Anuluj",
-            DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
         };
         long deleteAt = 0;
         d.PrimaryButtonClick += async (_, e) =>

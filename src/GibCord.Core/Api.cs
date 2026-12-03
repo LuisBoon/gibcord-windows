@@ -200,6 +200,27 @@ public sealed class GibCordApi : IDisposable
     public Task<ProfileCatalog> GetProfileCatalog(CancellationToken ct = default) => Send<ProfileCatalog>(HttpMethod.Get, "profile/catalog", ct: ct);
     public Task<ShowcaseOptions> GetShowcaseOptions(CancellationToken ct = default) => Send<ShowcaseOptions>(HttpMethod.Get, "me/showcase-options", ct: ct);
 
+    // ── 6.9.1: profil na serwerze ──
+    public Task<Member> PatchServerProfile(long serverId, Dictionary<string, object?> changes, CancellationToken ct = default) =>
+        Send<Member>(HttpMethod.Patch, $"servers/{serverId}/members/@me/profile", changes, ct);
+    /// <summary>Moderator czyści cudzy opis, zaimki i baner na swoim serwerze (ramka, efekt, kolory i styl nicku zostają).</summary>
+    public Task<Member> ClearMemberProfile(long serverId, long userId, CancellationToken ct = default) =>
+        Send<Member>(HttpMethod.Delete, $"servers/{serverId}/members/{userId}/profile", ct: ct);
+
+    // ── 6.9.1: dźwięk wejścia (scope: default, dm albo id serwera) ──
+    public Task<EntranceInfo> GetEntrance(CancellationToken ct = default) => Send<EntranceInfo>(HttpMethod.Get, "me/entrance", ct: ct);
+    /// <summary>Dokładnie jedno: <paramref name="builtin"/>, <paramref name="soundId"/> albo cisza (oba null).</summary>
+    public Task<EntranceInfo> SetEntrance(string scope, string? builtin, long? soundId, CancellationToken ct = default) =>
+        Send<EntranceInfo>(HttpMethod.Put, "me/entrance/" + Uri.EscapeDataString(scope), builtin is not null ? new { builtin } : soundId is not null ? (object)new { soundId } : new { off = true }, ct);
+    public Task<EntranceInfo> DeleteEntrance(string scope, CancellationToken ct = default) => Send<EntranceInfo>(HttpMethod.Delete, "me/entrance/" + Uri.EscapeDataString(scope), ct: ct);
+    public async Task<EntranceInfo> UploadEntrance(string scope, Stream data, string mime, string name, double seconds, CancellationToken ct = default)
+    {
+        var content = new StreamContent(data);
+        content.Headers.ContentType = new MediaTypeHeaderValue(mime);
+        var q = $"me/entrance/{Uri.EscapeDataString(scope)}/upload?name={Uri.EscapeDataString(name)}&duration={seconds.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}";
+        return (await SendRaw(HttpMethod.Post, q, content, ct, TimeSpan.FromMinutes(2)).ConfigureAwait(false)).To<EntranceInfo>() ?? throw new ApiException(500, "Pusta odpowiedź serwera");
+    }
+
     // ── 6.4: szyfrowane rozmowy ──
     public Task PutE2eeDevice(string dev, string pub, CancellationToken ct = default) => Send(HttpMethod.Put, "e2ee/device", new { dev, pub }, ct);
     public async Task<Dictionary<long, List<E2ee.E2eeDeviceInfo>>> GetE2eeDevices(IEnumerable<long> userIds, CancellationToken ct = default) =>
@@ -244,8 +265,8 @@ public sealed class GibCordApi : IDisposable
     public Task<Message> EditMessage(long id, string content, CancellationToken ct = default) =>
         Send<Message>(HttpMethod.Patch, $"messages/{id}", new { content }, ct);
     public Task DeleteMessage(long id, CancellationToken ct = default) => Send(HttpMethod.Delete, $"messages/{id}", ct: ct);
-    public Task AddReaction(long messageId, string emoji, CancellationToken ct = default) =>
-        Send(HttpMethod.Put, $"messages/{messageId}/reactions/{Uri.EscapeDataString(emoji)}", ct: ct);
+    public Task AddReaction(long messageId, string emoji, CancellationToken ct = default, bool super = false) =>
+        Send(HttpMethod.Put, $"messages/{messageId}/reactions/{Uri.EscapeDataString(emoji)}" + (super ? "?super=1" : ""), ct: ct); // 6.9.1: super reakcja
     public Task RemoveReaction(long messageId, string emoji, CancellationToken ct = default) =>
         Send(HttpMethod.Delete, $"messages/{messageId}/reactions/{Uri.EscapeDataString(emoji)}", ct: ct);
     public Task MarkRead(long channelId, long messageId, CancellationToken ct = default) =>

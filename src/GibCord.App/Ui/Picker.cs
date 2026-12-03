@@ -49,7 +49,7 @@ public static class Picker
     public enum Tab { Emoji, Gif, Sticker }
 
     public static void Show(FrameworkElement anchor, ChatView v, Tab tab, Action<string> pickEmoji, Action<GifItem>? pickGif, Action<Sticker>? pickSticker, bool emojiOnly = false,
-        Action<FrameworkElement>? demoHost = null)
+        Action<FrameworkElement>? demoHost = null, FrameworkElement? top = null)
     {
         var sh = v.Sh;
         var s = v.S;
@@ -62,7 +62,7 @@ public static class Picker
         var search = new TextBox { PlaceholderText = "Szukaj emoji", Height = 34, FontSize = 13.5 };
         var body = new Grid();
         var tabs = U.H(4);
-        var root = new Grid { Width = 420, Height = 440 }.Rows("auto", "auto", "*").Add(tabs.At(0), search.With(b => b.Margin = U.Th(0, 8, 0, 8)).At(1), body.At(2));
+        var root = new Grid { Width = 420, Height = 440 }.Rows("auto", "auto", "*").Add(top?.At(0), tabs.At(0), search.With(b => b.Margin = U.Th(0, 8, 0, 8)).At(1), body.At(2));
         var cur = tab;
         string gifMode = gifsOn ? "trend" : "fav";
         string? gifNext = null;
@@ -151,7 +151,7 @@ public static class Picker
             var star = new Border
             {
                 Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = U.B("#B0140c24"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                Margin = U.Th(0, 6, 6, 0), Child = U.T(favSet.Contains(g.Url) ? "★" : "☆", 15, U.Bold, favSet.Contains(g.Url) ? Theme.Yellow : U.B("#ffffff")).With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
+                Margin = U.Th(0, 6, 6, 0), Child = U.T(favSet.Contains(g.Url) ? "★" : "☆", 15, U.Bold, favSet.Contains(g.Url) ? U.B("#f2c45a") : U.B("#ffffff")).With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
             };
             star.Tip("Ulubione");
             star.Tapped += async (_, e) =>
@@ -163,7 +163,7 @@ public static class Picker
                     if (on) { await api.RemoveGifFavorite(g.Url); favSet.Remove(g.Url); favs.RemoveAll(f => f.Url == g.Url); }
                     else { await api.AddGifFavorite(g); favSet.Add(g.Url); favs.Insert(0, g); }
                     ((TextBlock)star.Child).Text = on ? "☆" : "★";
-                    ((TextBlock)star.Child).Foreground = on ? U.B("#ffffff") : Theme.Yellow;
+                    ((TextBlock)star.Child).Foreground = on ? U.B("#ffffff") : U.B("#f2c45a");
                     if (on && gifMode == "fav") ResetGifs();
                 }
                 catch (Exception ex) { sh.Info(GibCordClient.Friendly(ex), true); }

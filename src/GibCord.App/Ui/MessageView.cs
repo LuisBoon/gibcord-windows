@@ -198,7 +198,7 @@ public sealed partial class MessageView : Grid
         if (m.ReplyTo is { } rep)
         {
             grid.Rows("auto", "auto");
-            var who = U.T(S.NameOf(rep.AuthorId, Srv), 12, U.Bold, U.B(S.NameColor(rep.AuthorId, Srv)));
+            var who = U.T(S.NameOf(rep.AuthorId, Srv), 12, U.Bold, Theme.Readable(S.NameColor(rep.AuthorId, Srv)));
             var snip = U.T(string.IsNullOrWhiteSpace(rep.Content) ? "załącznik" : Markup.Plain(rep.Content, id => "@" + S.NameOf(id, Srv), S.RoleName), 12, null, Theme.Mu);
             who.MaxWidth = 200;
             var line = U.HG(6, U.T("↱", 13, null, Theme.Mu2), new Avatar(16).Set(S, Api, rep.AuthorId, Srv), who, snip.Fill());
@@ -230,12 +230,13 @@ public sealed partial class MessageView : Grid
                 av.RightTapped += (_, e) => { e.Handled = true; if (dc is null) UserMenu.Build(_v.Sh, m.AuthorId, Srv, _v, av).ShowAt(av, e.GetPosition(av)); };
                 grid.Add(av.At(r, 0));
             }
-            var name = U.T(dc is not null ? dc.Name ?? "Discord" : S.NameOf(m.AuthorId, Srv), 14.5, U.Bold, dc is not null ? U.B("#c9cdfb") : U.B(S.NameColor(m.AuthorId, Srv)));
+            FrameworkElement name = dc is not null ? U.T(dc.Name ?? "Discord", 14.5, U.Bold, Theme.Readable("#c9cdfb"))
+                : NameView.Of(S, m.AuthorId, Srv, S.NameOf(m.AuthorId, Srv), 14.5, U.Bold); // 6.9.1: styl nicku
             name.Tapped += (_, e) => { e.Handled = true; if (dc is not null) BridgeUi.ShowAuthor(_v.Sh, dc, _v.Ch, name); else _v.Sh.ShowProfile(m.AuthorId, name); };
             name.RightTapped += (_, e) => { e.Handled = true; if (dc is null) UserMenu.Build(_v.Sh, m.AuthorId, Srv, _v, name).ShowAt(name, e.GetPosition(name)); };
             var head = U.H(8, name);
             if (dc is not null) head.Add(BridgeUi.Tag());
-            if (dc is null && S.U(m.AuthorId) is { Staff: true }) head.Add(U.Box(U.T("GC", 9, U.Bold, Theme.OnAccent), U.B("#f2a93b"), 5, U.Th(4, 1)).With(b => b.Tip("Właściciel GibCorda")));
+            if (dc is null && S.U(m.AuthorId) is { Staff: true }) head.Add(U.Box(U.T("GC", 9, U.Bold, Theme.OnColor), U.B("#f2a93b"), 5, U.Th(4, 1)).With(b => b.Tip("Właściciel GibCorda")));
             if (dc is null && S.U(m.AuthorId)?.Bot is { } botKind) head.Add(U.Box(U.T(botKind == "webhook" ? "WEBHOOK" : "BOT", 9, U.Bold, U.B("#1b1531")), U.B("#7cc7ff"), 5, U.Th(4, 1)).With(b => b.Tip(botKind == "webhook" ? "Wiadomość z innego programu (webhook)" : "Bot — konto sterowane programem"))); // 6.4
             if (dc is null && S.RolesOf(Srv, m.AuthorId).FirstOrDefault(x => !string.IsNullOrEmpty(x.Icon) && !x.Icon!.StartsWith('/') && !x.Icon.StartsWith("http")) is { } ri)
                 head.Add(U.T(ri.Icon!, 13).With(t => t.Tip(ri.Name)));
@@ -422,15 +423,30 @@ public sealed partial class MessageView : Grid
         return U.V(2, b, U.H(14, together, toRadio));
     }
 
+    /// <summary>Emoji reakcji: własne (obrazek) albo zwykłe. Rozmiar tekstu; obrazek jest trochę większy.</summary>
+    internal static FrameworkElement ReactionIcon(Store s, GibCordApi api, string emoji, double size) =>
+        emoji.StartsWith('<') && Markup.ParseInline(emoji).FirstOrDefault() is EmojiSpan es && s.EmojiById(es.Id) is { } ce
+            ? new Image { Source = Images.Get(api.Abs(ce.Url), size > 18 ? 56 : 40), Width = size > 18 ? 24 : 18, Height = size > 18 ? 24 : 18 }
+            : U.T(emoji, size);
+
+    sealed record ChipTag(string Emoji);
+    /// <summary>6.9.1: chip z podanym emoji w tej wiadomości (miejsce wybuchu super reakcji).</summary>
+    internal FrameworkElement? ChipOf(string emoji) => Find(_row?.Built, emoji);
+    static FrameworkElement? Find(DependencyObject? root, string emoji)
+    {
+        if (root is null) return null;
+        if (root is FrameworkElement { Tag: ChipTag t } fe) return t.Emoji == emoji ? fe : null;
+        for (int i = 0, n = VisualTreeHelper.GetChildrenCount(root); i < n; i++) if (Find(VisualTreeHelper.GetChild(root, i), emoji) is { } hit) return hit;
+        return null;
+    }
+
     FrameworkElement Reactions(Message m, Dictionary<string, int>? prev)
     {
         var panel = new WrapPanel { Spacing = 6, Margin = U.Th(0, 4, 0, 0) };
         foreach (var r in m.Reactions)
         {
             var mine = r.UserIds.Contains(S.Me.Id);
-            FrameworkElement em = r.Emoji.StartsWith("<") && Markup.ParseInline(r.Emoji).FirstOrDefault() is EmojiSpan es && S.EmojiById(es.Id) is { } ce
-                ? new Image { Source = Images.Get(Api.Abs(ce.Url), 40), Width = 18, Height = 18 }
-                : U.T(r.Emoji, 14);
+            var em = ReactionIcon(S, Api, r.Emoji, 14);
             var num = U.T(r.UserIds.Count.ToString(), 12, U.Bold, mine ? Theme.Accent : Theme.Fg).With(t => t.VerticalAlignment = VerticalAlignment.Center);
             var numHost = new Grid { Children = { num } };
             numHost.SizeChanged += (_, a) => numHost.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, a.NewSize.Width, a.NewSize.Height) };
@@ -449,14 +465,17 @@ public sealed partial class MessageView : Grid
                 else if (now > was) { Motion.Pop(em, .45f); Motion.SlideIn(num, new System.Numerics.Vector3(0, 12, 0)); }
                 else if (now < was) Motion.SlideIn(num, new System.Numerics.Vector3(0, -12, 0));
             }
-            b.Tip(string.Join(", ", r.UserIds.Take(12).Select(id => S.NameOf(id, Srv))) + (r.UserIds.Count > 12 ? "…" : ""));
-            if (_v.CanReact) b.Tapped += (_, e) => { e.Handled = true; _v.React(m, r.Emoji); };
-            panel.Children.Add(b);
+            // 6.9.1: super reakcje — kolorowy pierścień i dopisek, kto ją dał
+            var who = string.Join(", ", r.UserIds.Take(12).Select(id => S.NameOf(id, Srv))) + (r.UserIds.Count > 12 ? "…" : "");
+            b.Tip(r.IsSuper ? who + "\nSuper: " + string.Join(", ", r.SuperIds!.Take(12).Select(id => S.NameOf(id, Srv))) : who);
+            if (_v.CanReact) b.Tapped += (_, e) => { e.Handled = true; _v.React(m, r.Emoji, SuperUi.Shift); };
+            b.Tag = new ChipTag(r.Emoji);
+            panel.Children.Add(r.IsSuper ? SuperUi.Ring(b) : b);
         }
         if (_v.CanReact)
         {
             var add = new Border { CornerRadius = new CornerRadius(8), Padding = U.Th(8, 2), Height = 28, Background = U.W(.05), Child = U.I("", 14, Theme.Mu) };
-            add.Tapped += (_, e) => { e.Handled = true; EmojiPicker.Show(add, _v, emo => _v.React(m, emo)); };
+            add.Tapped += (_, e) => { e.Handled = true; SuperUi.Pick(add, _v, m); };
             add.Tip("Dodaj reakcję");
             panel.Children.Add(add);
         }
@@ -532,7 +551,7 @@ public sealed partial class MessageView : Grid
         var ctx = new RichText.Ctx(S, Api, Srv, uid => _v.Sh.ShowProfile(uid, anchor));
         var banner = new Grid { Height = 54, Background = Theme.AccentGradient(), Padding = U.Th(14, 0) }.Cols("auto", "*").Add(
             new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "gibcord.png"))), Width = 34, Height = 34 }.At(0, 0));
-        if (c.Chip is { } chip) banner.Add(U.Box(U.T(chip, 11, U.Bold, Theme.Fg), U.B("#2a1630"), 7, U.Th(8, 3)).With(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = U.Th(12, 0); }).At(0, 1));
+        if (c.Chip is { } chip) banner.Add(U.Box(U.T(chip, 11, U.Bold, Theme.OnDark), U.B("#2a1630"), 7, U.Th(8, 3)).With(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = U.Th(12, 0); }).At(0, 1));
         var body = U.V(8, RichText.Build("**" + c.Title + "**", ctx with { Size = 16 }));
         foreach (var (bullet, text) in c.Items)
         {
@@ -611,12 +630,12 @@ public sealed partial class MessageView : Grid
             // ostatnio używane emoji (bez emoji serwerów — te działają tylko na swoim serwerze), uzupełnione stałymi
             foreach (var q in App.Prefs.RecentEmoji.Where(e => !e.StartsWith('<')).Concat(Quick).Distinct().Take(3))
             {
-                var b = U.IconButton("", "Reakcja " + q, () => _v.React(m, q), 14, 32);
+                var b = U.IconButton("", "Reakcja " + q, () => _v.React(m, q, SuperUi.Shift), 14, 32);
                 b.Content = U.T(q, 15);
                 p.Add(b);
             }
             var pick = U.IconButton("", "Dodaj reakcję", () => { }, 15, 32);
-            pick.Click += (_, _) => EmojiPicker.Show(pick, _v, emo => _v.React(m, emo));
+            pick.Click += (_, _) => SuperUi.Pick(pick, _v, m);
             p.Add(pick);
         }
         p.Add(U.IconButton("\uE97A", "Odpowiedz", () => _v.Reply(m), 15, 32));
@@ -627,7 +646,7 @@ public sealed partial class MessageView : Grid
         p.Add(more);
         _tools = new Border
         {
-            Child = p, Background = U.B("#F2281f40"), CornerRadius = new CornerRadius(10), BorderBrush = U.W(.12), BorderThickness = U.Th(1),
+            Child = p, Background = Theme.Surface, CornerRadius = new CornerRadius(10), BorderBrush = U.W(.12), BorderThickness = U.Th(1),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = U.Th(0, -14, 18, 0), Padding = U.Th(2),
         };
         Canvas.SetZIndex(_tools, 10);
@@ -644,6 +663,7 @@ public sealed partial class MessageView : Grid
             var sub = new MenuFlyoutSubItem { Text = "Dodaj reakcję", Icon = new FontIcon { Glyph = "" } };
             foreach (var e in new[] { "👍", "❤️", "😂", "😮", "😢", "🔥", "🎉", "👀" }) sub.Items.Add(M.Item(e, "", () => _v.React(m, e)));
             f.Items.Add(sub);
+            if (SuperUi.On(_v.Sh)) f.Items.Add(M.Item("Super reakcja", "\uE735", () => SuperUi.Pick(this, _v, m, super: true))); // 6.9.1
         }
         if (_v.CanStartThread(m)) f.Items.Add(M.Item(m.Thread.ValueKind == JsonValueKind.Object ? "Otwórz wątek" : "Utwórz wątek", GT.Thread, () => OpenOrStartThread(m)));
         if (m.AuthorId == S.Me.Id && !m.IsGame) f.Items.Add(M.Item("Edytuj", "\uE70F", () => _v.Edit(m)));

@@ -27,6 +27,9 @@ public sealed class MessageWindow
     public bool LoadFailed { get; set; }
 }
 
+/// <summary>Super reakcja do odegrania: klucz okna (kanał albo -wątek), wiadomość, emoji, kto.</summary>
+public readonly record struct ReactionBurst(long Key, long MessageId, string Emoji, long UserId);
+
 public sealed record ChannelGroup(Category? Category, List<Channel> Channels);
 
 /// <summary>
@@ -73,6 +76,9 @@ public sealed class Store
     public bool Loaded { get; private set; }
 
     public event Action<StoreChange>? Changed;
+    /// <summary>6.9.1: ktoś właśnie dał super reakcję — po odświeżeniu wiadomości (wybuch emoji z chipa, raz).</summary>
+    public event Action<ReactionBurst>? Burst;
+    (ReactionBurst B, long At) _lastBurst;
     void Raise(ChangeKind k, long id = 0, long cid = 0, Message? m = null) => Changed?.Invoke(new StoreChange(k, id, cid, m));
 
     // ───────────────────────── wczytanie stanu ─────────────────────────
@@ -162,6 +168,31 @@ public sealed class Store
         RolesOf(s, uid).FirstOrDefault(r => !string.IsNullOrEmpty(r.Color))?.Color ?? ColorOfUser(U(uid));
 
     public string? AvatarOf(long uid, Server? s = null) => MemberOf(s, uid)?.Avatar ?? U(uid)?.Avatar;
+
+    // ── 6.9.1: styl nicku i profil na serwerze ──
+
+    /// <summary>Styl nicku obowiązujący w tym miejscu (<paramref name="s"/> = null w rozmowach prywatnych). Null = nick jak dotąd.</summary>
+    public NameStyle? NameStyleOf(long uid, Server? s)
+    {
+        if (s is { NameStyles: false }) return null;
+        var st = MemberOf(s, uid)?.NameStyle ?? U(uid)?.NameStyle;
+        return st is { IsPlain: false } ? st : null;
+    }
+
+    /// <summary>Ramka awatara w tym miejscu (osobna na serwerze albo z profilu ogólnego).</summary>
+    public string? DecorOf(long uid, Server? s) => ServerLook.Decor(U(uid), MemberOf(s, uid));
+
+    /// <summary>Osoba tak, jak widać ją na tym serwerze (osobny opis, baner, kolory… na tle profilu ogólnego).</summary>
+    public User? ProfileOf(long uid, Server? s) => U(uid) is { } u ? ServerLook.Merge(u, MemberOf(s, uid)) : null;
+
+    /// <summary>Świeży obiekt członka z odpowiedzi na zapis (ta sama zmiana przyjdzie też jako member_update).</summary>
+    public void PutMember(long serverId, Member? m)
+    {
+        if (m is not { UserId: > 0 } || ServerById(serverId) is not { } s) return;
+        var i = s.Members.FindIndex(x => x.UserId == m.UserId);
+        if (i >= 0) s.Members[i] = m; else s.Members.Add(m);
+        Raise(ChangeKind.Members, serverId);
+    }
 
     /// <summary>Dostępność do pokazania: online / idle / dnd / offline.</summary>
     public string StatusOf(long uid)
@@ -609,6 +640,13 @@ public sealed class Store
                 EmojiCache.Learn(e.Prop("emojis").To<List<Emoji>>()); // 6.9: dane własnych emoji z reakcji
                 m.Reactions = e.Prop("reactions").To<List<Reaction>>() ?? [];
                 Raise(ChangeKind.MessageUpdated, mid, key, m);
+                // 6.9.1: pole burst jest tylko w chwili nadania super reakcji (dostaje je też osoba, która ją dała)
+                if (e.Prop("burst") is { ValueKind: JsonValueKind.Object } bu && bu.Str("emoji") is { Length: > 0 } be && bu.Long("userId") is long bw && !Blocked.Contains(bw))
+                {
+                    var burst = new ReactionBurst(key, mid, be, bw);
+                    // to samo zdarzenie drugi raz (odtworzenie po wczytaniu stanu) nie wybucha ponownie
+                    if (_lastBurst.B != burst || Environment.TickCount64 - _lastBurst.At > 3000) { _lastBurst = (burst, Environment.TickCount64); Burst?.Invoke(burst); }
+                }
                 break;
             }
             case "typing":

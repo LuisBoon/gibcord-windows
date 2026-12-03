@@ -89,6 +89,8 @@ public sealed class User
     public List<string>? ProfileTheme { get; set; }
     /// <summary>6.4: wizytówka (do 3 kafelków) — tylko w GET /api/users/:id i „me”.</summary>
     public List<ShowcaseTile>? Showcase { get; set; }
+    /// <summary>6.9.1: styl nicku (czcionka, kolory, efekt) albo null = zwykły.</summary>
+    public NameStyle? NameStyle { get; set; }
 
     // tylko w „me”
     public bool IsAdmin { get; set; }
@@ -111,6 +113,8 @@ public sealed class User
 
     [JsonIgnore] public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName!;
     [JsonIgnore] public string? GameName => Game.Str("name");
+    /// <summary>Płytka kopia (np. profil widziany na serwerze) — oryginału nie ruszamy.</summary>
+    public User Copy() => (User)MemberwiseClone();
 }
 
 public sealed class Activity
@@ -160,6 +164,20 @@ public sealed class Member
     public string? Nick { get; set; }
     public string? Avatar { get; set; }
     public int Level { get; set; }
+
+    // 6.9.1: profil na tym serwerze — pola są tylko, gdy ustawione (null = jak w profilu ogólnym). Uwaga: tu Banner = obrazek, BannerColor = kolor.
+    public string? Banner { get; set; }
+    public string? BannerColor { get; set; }
+    public string? Bio { get; set; }
+    public string? Pronouns { get; set; }
+    /// <summary>Ramka; „none” = na tym serwerze bez ramki.</summary>
+    public string? Decor { get; set; }
+    /// <summary>Efekt karty; „none” = na tym serwerze bez efektu.</summary>
+    public string? ProfileFx { get; set; }
+    public List<string>? ProfileTheme { get; set; }
+    /// <summary>Styl nicku na tym serwerze; same wartości domyślne = tutaj zwykły nick.</summary>
+    public NameStyle? NameStyle { get; set; }
+    public Member Copy() => (Member)MemberwiseClone();
 }
 
 public sealed class Category
@@ -271,6 +289,10 @@ public sealed class Server
     public List<long> AutoRoleIds { get; set; } = [];
     public long? LevelChannelId { get; set; }
     public string? Banner { get; set; }
+    /// <summary>6.9.1: style nicków na tym serwerze (wyłączone = nick jak dotąd, w kolorze roli). Starszy serwer nie zna pola = włączone.</summary>
+    public bool NameStyles { get; set; } = true;
+    /// <summary>6.9.1: dźwięki wejścia na tym serwerze.</summary>
+    public bool EntranceSounds { get; set; } = true;
 }
 
 /// <summary>Wydarzenie serwera (v3): zaplanowane → trwa → zakończone / odwołane.</summary>
@@ -490,6 +512,9 @@ public sealed class Reaction
 {
     public string Emoji { get; set; } = "";
     public List<long> UserIds { get; set; } = [];
+    /// <summary>6.9.1: kto dał super reakcję (pole tylko, gdy ktoś dał).</summary>
+    public List<long>? SuperIds { get; set; }
+    [JsonIgnore] public bool IsSuper => SuperIds is { Count: > 0 };
 }
 
 public sealed class Sticker

@@ -1,4 +1,5 @@
 using System.Globalization;
+using GibCord.Core;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -13,79 +14,148 @@ using Windows.UI.Text;
 
 namespace GibCord.App.Ui;
 
-/// <summary>Kolory i czcionki GibCorda (styl „Szkło”, jak na stronie i w makiecie 1).</summary>
+/// <summary>
+/// Kolory i czcionki GibCorda (styl „Szkło”, jak na stronie i w makiecie 1).
+/// 6.9.1: 20 motywów + własny, w tym jasne. Kolory liczy rdzeń (<see cref="Themes"/>, sprawdzone testami na kontrast), tu są zamieniane na pędzle.
+/// Pędzle Theme.* to wciąż te same obiekty — przy zmianie motywu zmienia się ich kolor, więc nic nie zostaje w starych barwach.
+/// </summary>
 public static class Theme
 {
-    public static FontFamily Font = new("ms-appx:///Assets/Fonts/Sora.ttf#Sora, "
-        + new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "Sora.ttf")).AbsoluteUri + "#Sora, Segoe UI Variable Text, Segoe UI, Segoe UI Emoji");
+    static Palette _p = Themes.Of("glass"); // musi być pierwsze: reszta pól z niego korzysta
+    /// <summary>Pędzle w kolorze „tekst z przezroczystością” (tła, linie) — odświeżane przy zmianie motywu.</summary>
+    static readonly List<(SolidColorBrush B, double A)> _inks = [];
+
+    /// <summary>Czcionka z pliku aplikacji (dwa zapisy adresu: paczka i zwykły folder), potem systemowe.</summary>
+    static string FontFile(string file, string family) => $"ms-appx:///Assets/Fonts/{file}#{family}, {new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", file)).AbsoluteUri}#{family}";
+    static readonly string AppFonts = FontFile("Sora.ttf", "Sora") + ", Segoe UI Variable Text, Segoe UI, Segoe UI Emoji";
+    public static FontFamily Font = new(AppFonts);
     public static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
     public static FontFamily Icons => (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"];
 
-    public static readonly Color FgC = U.C("#f6f2fb");
-    public static readonly Brush Fg = U.B("#f6f2fb");
-    public static readonly Brush Mu = U.W(.62);
-    public static readonly Brush Mu2 = U.W(.42);
-    public static Brush Accent { get; private set; } = U.B("#ffb98f");
-    public static Brush OnAccent { get; private set; } = U.B("#2a1630");
-
-    /// <summary>Motyw (jak na stronie): glass, midnight, forest, cherry. Jasnego w aplikacji nie ma.</summary>
-    public static string Name { get; private set; } = "glass";
-    static (string A, string G1, string G2, string On, string Base, string B1, string B2, string B3) _p = ("#ffb98f", "#ffb98f", "#e8708f", "#2a1630", "#1b1531", "#1d6b74", "#6b2d7c", "#c6653f");
-    public static readonly (string Key, string Name, string Desc)[] All = [("glass", "Szkło", "morski, śliwka, pomarańcz"), ("midnight", "Północ", "czysta czerń (OLED)"), ("forest", "Las", "zielenie i złoto"), ("cherry", "Wiśnia", "róże i czerwienie")];
-
-    /// <summary>Ustawia kolory motywu. Działa dla nowo budowanych widoków — okno przebudowuje się po zmianie.</summary>
-    public static void Apply(string? name)
+    static readonly Dictionary<string, FontFamily> _nameFonts = [];
+    /// <summary>
+    /// 6.9.1: czcionka nicku (Fredoka, Pixelify Sans, Patrick Hand, Nunito — OFL, licencje obok plików). Litery, których w niej nie ma
+    /// (np. ą, ć, ę, ń, ś, ź, ż w Fredoce), biorą się z czcionki aplikacji. Druga nazwa rodziny jest zapasowa: w plikach „zmiennych” Fredoka
+    /// i Nunito nazwa podstawowa to „Fredoka Light” / „Nunito ExtraLight”.
+    /// </summary>
+    public static (FontFamily Family, FontWeight Weight, double Size) NameFont(string? id)
     {
-        Name = name is "midnight" or "forest" or "cherry" ? name : "glass";
-        _p = Name switch
+        FontFamily F(string key, params string[] fam)
         {
-            "midnight" => ("#ffb98f", "#ffb98f", "#e8708f", "#2a1630", "#000000", "#0b0b10", "#0b0b10", "#0b0b10"),
-            "forest" => ("#b5e48c", "#d9ed92", "#76c893", "#13240f", "#0f1a14", "#2d6a4f", "#40513b", "#b08a3a"),
-            "cherry" => ("#ff8fab", "#ffb3c6", "#ff4d6d", "#33000f", "#1a0a14", "#7a1238", "#3c1053", "#ff6b6b"),
-            _ => ("#ffb98f", "#ffb98f", "#e8708f", "#2a1630", "#1b1531", "#1d6b74", "#6b2d7c", "#c6653f"),
-        };
-        Accent = U.B(_p.A);
-        OnAccent = U.B(_p.On);
-        _s = Name switch
+            if (_nameFonts.TryGetValue(key, out var f)) return f;
+            return _nameFonts[key] = new FontFamily(string.Join(", ", fam) + ", " + AppFonts);
+        }
+        return id switch
         {
-            "midnight" => ("#17171e", "#060609"),
-            "forest" => ("#1d2c23", "#0e1813"),
-            "cherry" => ("#2c1322", "#170912"),
-            _ => ("#2a2147", "#181230"),
+            "fredoka" => (F(id, FontFile("Fredoka.ttf", "Fredoka"), FontFile("Fredoka.ttf", "Fredoka Light")), FontWeights.SemiBold, 1),
+            "pixel" => (F(id, FontFile("PixelifySans.ttf", "Pixelify Sans")), FontWeights.SemiBold, 1),
+            "hand" => (F(id, FontFile("PatrickHand.ttf", "Patrick Hand")), FontWeights.Normal, 1.18),
+            "nunito" => (F(id, FontFile("Nunito.ttf", "Nunito"), FontFile("Nunito.ttf", "Nunito ExtraLight")), new FontWeight { Weight = 850 }, 1),
+            _ => (Font, FontWeights.Bold, 1),
         };
+    }
+
+    static SolidColorBrush N(string hex) => new(U.C(hex));
+    static SolidColorBrush Ink(double a) { var b = new SolidColorBrush(InkA(a)); _inks.Add((b, a)); return b; }
+    /// <summary>Kolor nakładek: biel na ciemnych motywach, ciemny tekst na jasnych.</summary>
+    internal static Color InkA(double a)
+    {
+        var c = _p.Light ? U.C(_p.Ink) : Colors.White;
+        return Color.FromArgb((byte)Math.Round(a * 255), c.R, c.G, c.B);
+    }
+
+    public static bool Light => _p.Light;
+    /// <summary>Motyw gotowych kontrolek WinUI (pola, paski przewijania, menu).</summary>
+    public static ElementTheme El => _p.Light ? ElementTheme.Light : ElementTheme.Dark;
+    public static Color FgC => U.C(_p.Ink);
+    public static readonly Brush Fg = N(_p.Ink);
+    static readonly SolidColorBrush _mu = new(InkA(_p.Mu)), _mu2 = new(InkA(_p.Mu2));
+    public static readonly Brush Mu = _mu;
+    public static readonly Brush Mu2 = _mu2;
+    public static readonly Brush Accent = N(_p.Accent);
+    public static readonly Brush OnAccent = N(_p.OnAccent);
+    /// <summary>Tekst na stale ciemnym tle (podpisy na obrazie z kamery, ekran Kalamburów) — taki sam w każdym motywie.</summary>
+    public static readonly Brush OnDark = N("#f6f2fb");
+    public static readonly Brush OnDarkMu = U.WW(.7);
+    /// <summary>Litery na stałych jasnych kolorach (awatar bez zdjęcia, plakietki) — ciemne także w jasnych motywach.</summary>
+    public static Brush OnColor => _p.Light ? U.B("#2a1630") : OnAccent;
+    /// <summary>Podpisy i przyciski leżące na obrazie z kamery albo transmisji; w jasnych motywach jasna karta z ciemnym tekstem.</summary>
+    public static Brush OverVideo => _p.Light ? Surface : U.B("#99120c22");
+    /// <summary>Pas rozmowy nad czatem w rozmowie prywatnej.</summary>
+    public static Brush Strip => _p.Light ? Card : U.B("#33120c22");
+
+    /// <summary>Motyw (jak na stronie): jeden z <see cref="Themes.All"/> albo „custom”.</summary>
+    public static string Name { get; private set; } = "glass";
+    /// <summary>Własny motyw (dwa kolory) — z konta, zapamiętany na tym komputerze.</summary>
+    public static CustomTheme Custom { get; internal set; } = CustomTheme.Default;
+    /// <summary>Kolory obecnego motywu (podgląd w ustawieniach, dopasowanie kolorów nicków).</summary>
+    public static Palette P => _p;
+
+    /// <summary>Ustawia kolory motywu; nieznany = „glass” (tylko tutaj, konta nie ruszamy). Okno przebudowuje się po zmianie.</summary>
+    public static void Apply(string? name, CustomTheme? custom = null)
+    {
+        if (custom is not null) Custom = custom;
+        Name = Themes.Normalize(name);
+        _p = Themes.Of(Name, Custom);
+        _fit.Clear();
+        void Set(Brush b, string hex) => ((SolidColorBrush)b).Color = U.C(hex);
+        Set(Fg, _p.Ink); Set(Accent, _p.Accent); Set(OnAccent, _p.OnAccent);
+        _mu.Color = InkA(_p.Mu); _mu2.Color = InkA(_p.Mu2);
+        Set(Green, _p.Green); Set(Red, _p.Red); Set(Red2, _p.Red2); Set(Yellow, _p.Yellow); Set(Gray, _p.Gray); Set(Teal, _p.Teal);
+        Set(Link, _p.Link); Set(Code, _p.Code); Set(Spoiler, _p.Light ? "#3a3346" : "#3d3358");
+        Set(MentionFg, _p.Mention);
+        Set(MentionBg, "#26" + _p.MentionBase[1..]); Set(MentionedRow, "#14" + _p.MentionBase[1..]);
+        foreach (var (b, a) in _inks) b.Color = InkA(a);
+        // ciemne nakładki (pasek tytułu, kolumna serwerów, karty): na jasnym motywie delikatny cień w kolorze tekstu
+        ((SolidColorBrush)TitleBar).Color = _p.Light ? InkA(.07) : U.C("#6B0A0618");
+        ((SolidColorBrush)Rail).Color = _p.Light ? InkA(.06) : U.C("#4D0A0618");
+        ((SolidColorBrush)Card).Color = _p.Light ? InkA(.05) : U.C("#4D0A0618");
+        Set(Dark, _p.Light || Name is not ("glass" or "midnight" or "forest" or "cherry") ? "#FA" + _p.Surface[1..] : "#FA281F40");
         try { if (Application.Current?.Resources is { } r) ApplyResources(r); } catch (Exception ex) { App.Log("Motyw (zasoby): " + ex.Message); }
     }
 
-    // Powierzchnie zależne od motywu — wcześniej na sztywno śliwkowe, więc w Lesie i Wiśni okienka, dymki i ustawienia były fioletowe.
-    static (string Surface, string Page) _s = ("#2a2147", "#181230");
+    static readonly Dictionary<string, SolidColorBrush> _fit = [];
+    /// <summary>
+    /// Kolor osoby albo roli czytelny na tle motywu. Cztery dotychczasowe motywy pokazują kolory bez zmian; w nowych i jasnych kolor zbyt bliski tłu
+    /// jest rozjaśniany albo przyciemniany (tylko przy rysowaniu).
+    /// </summary>
+    public static Brush Readable(string hex)
+    {
+        if (Name is "glass" or "midnight" or "forest" or "cherry" || !ProfileLook.TryRgb(hex, out _, out _, out _)) return U.B(hex);
+        if (_fit.TryGetValue(hex, out var b)) return b;
+        if (_fit.Count > 500) _fit.Clear();
+        return _fit[hex] = N(Rgb.Hex(hex).Readable(_p.Surf).ToString());
+    }
+
     /// <summary>Okienka i karty nad treścią (profil, wydarzenia, ranking, dzwonek, wybór emoji).</summary>
-    public static Brush Surface => U.B("#FA" + _s.Surface[1..]);
+    public static Brush Surface => U.B("#FA" + _p.Surface[1..]);
     /// <summary>Karta logowania na tle okna (półprzezroczysta).</summary>
-    public static Brush Glass70 => U.B("#B3" + (Name == "glass" ? "221a3d" : _s.Surface[1..]));
+    public static Brush Glass70 => U.B((_p.Light ? "#D9" : "#B3") + _p.LoginCard[1..]);
     /// <summary>Dymki na dole okna.</summary>
-    public static Brush Toast => U.B("#F0" + _s.Surface[1..]);
+    public static Brush Toast => U.B("#F0" + _p.Surface[1..]);
     /// <summary>Kolor obwódki kropki statusu na awatarach leżących na okienkach.</summary>
-    public static string RingHex => _s.Surface;
+    public static string RingHex => _p.Surface;
     /// <summary>Obwódka kropki statusu na awatarach w kolumnach (tło okna).</summary>
-    public static string DotRingHex => Name switch { "midnight" => "#101015", "forest" => "#1a281f", "cherry" => "#26101d", _ => "#241c3b" };
+    public static string DotRingHex => _p.Ring;
     /// <summary>Tło ustawień na całe okno: kryje czat pod spodem (przy szkle Windows lekko przepuszcza pulpit).</summary>
-    public static Brush Page => U.B((GlassOn ? "#F2" : "#FF") + _s.Page[1..]);
+    public static Brush Page => U.B((GlassOn ? "#F2" : "#FF") + _p.Page[1..]);
     /// <summary>Akcent motywu z przezroczystością (tła zaznaczeń, ramki).</summary>
-    public static Brush AccentA(double a) => U.Alpha(_p.A, a);
-    public static Brush AccentHover => new SolidColorBrush(Mix(U.C(_p.A), Colors.White, .18));
-    public static Brush AccentPressed => new SolidColorBrush(Mix(U.C(_p.A), Colors.Black, .12));
+    public static Brush AccentA(double a) => U.Alpha(_p.Accent, a);
+    public static Brush AccentHover => new SolidColorBrush(Mix(U.C(_p.Accent), _p.Light ? Colors.Black : Colors.White, _p.Light ? .12 : .18)); // w jasnych motywach napis na przycisku jest biały, więc przycisk ciemnieje
+    public static Brush AccentPressed => new SolidColorBrush(Mix(U.C(_p.Accent), Colors.Black, _p.Light ? .24 : .12));
 
     static Color Mix(Color c, Color to, double t) => Color.FromArgb(255,
         (byte)Math.Round(c.R + (to.R - c.R) * t), (byte)Math.Round(c.G + (to.G - c.G) * t), (byte)Math.Round(c.B + (to.B - c.B) * t));
 
+    static bool _lightText;
     /// <summary>
     /// Kolory gotowych kontrolek WinUI w barwach motywu zamiast niebieskiego akcentu Windows: przełączniki, podkreślenie aktywnego pola,
     /// zaznaczenie tekstu, suwaki, pola wyboru, przyciski domyślne w okienkach, tło okienek, menu i dymków podpowiedzi.
     /// </summary>
     public static void ApplyResources(ResourceDictionary r)
     {
-        var a = U.C(_p.A);
-        var on = U.C(_p.On);
+        var a = U.C(_p.Accent);
+        var on = U.C(_p.OnAccent);
         r["SystemAccentColor"] = Mix(a, Colors.Black, .15);
         r["SystemAccentColorLight1"] = Mix(a, Colors.Black, .05);
         r["SystemAccentColorLight2"] = a;
@@ -116,10 +186,10 @@ public static class Theme
         // podkreślenie aktywnego pola: 2 px akcentu na dole (jak w Windows, tylko w kolorze GibCorda)
         var focus = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new(0, 0), EndPoint = new(0, 2), RelativeTransform = new ScaleTransform { ScaleY = -1, CenterY = .5 } };
         focus.GradientStops.Add(new GradientStop { Offset = 1, Color = a });
-        focus.GradientStops.Add(new GradientStop { Offset = 1, Color = Color.FromArgb(0x1f, 255, 255, 255) });
+        focus.GradientStops.Add(new GradientStop { Offset = 1, Color = InkA(.12) });
         r["TextControlElevationBorderFocusedBrush"] = focus;
         // menu, okienka wysuwane i dymki podpowiedzi
-        Set(U.B("#F5" + _s.Surface[1..]), "MenuFlyoutPresenterBackground", "FlyoutPresenterBackground", "ToolTipBackground");
+        Set(U.B("#F5" + _p.Surface[1..]), "MenuFlyoutPresenterBackground", "FlyoutPresenterBackground", "ToolTipBackground");
         Set(U.W(.12), "MenuFlyoutPresenterBorderBrush", "FlyoutBorderThemeBrush", "ToolTipBorderBrush");
         // menu w stylu okienek GibCorda (wariant A): zaokrąglone jak karty, podświetlenie pozycji jak w listach rozwijanych
         r["OverlayCornerRadius"] = new CornerRadius(12);
@@ -127,29 +197,38 @@ public static class Theme
         Set(U.W(.12), "MenuFlyoutItemBackgroundPressed", "ToggleMenuFlyoutItemBackgroundPressed", "MenuFlyoutSubItemBackgroundPressed", "MenuFlyoutSubItemBackgroundSubMenuOpened");
         Set(acc, "ToggleMenuFlyoutItemCheckGlyphForeground", "ToggleMenuFlyoutItemCheckGlyphForegroundPointerOver", "ToggleMenuFlyoutItemCheckGlyphForegroundPressed",
             "RadioMenuFlyoutItemCheckGlyphForeground", "RadioMenuFlyoutItemCheckGlyphForegroundPointerOver", "RadioMenuFlyoutItemCheckGlyphForegroundPressed");
+        // jasny motyw: okna wyskakujące i dymki biorą kolory z motywu aplikacji (ciemnego), więc tekst ustawiamy wprost; przy powrocie do ciemnego znikają
+        string[] text = ["ToolTipForeground", "ToolTipForegroundThemeBrush", "MenuFlyoutItemForeground", "MenuFlyoutItemForegroundPointerOver", "MenuFlyoutItemForegroundPressed",
+            "ToggleMenuFlyoutItemForeground", "ToggleMenuFlyoutItemForegroundPointerOver", "ToggleMenuFlyoutItemForegroundPressed", "MenuFlyoutSubItemForeground", "MenuFlyoutSubItemForegroundPointerOver",
+            "MenuFlyoutSubItemForegroundPressed", "MenuFlyoutSubItemForegroundSubMenuOpened", "MenuFlyoutSubItemChevron", "MenuFlyoutSubItemChevronPointerOver", "MenuFlyoutSubItemChevronPressed", "MenuFlyoutSubItemChevronSubMenuOpened"];
+        if (_p.Light) { foreach (var k in text) r[k] = Fg; _lightText = true; }
+        else if (_lightText) { _lightText = false; foreach (var k in text) try { r.Remove(k); } catch { } } // tylko klucze dodane przez nas
     }
-    public static readonly Brush Green = U.B("#6fe3a5");
-    public static readonly Brush Red = U.B("#ff6b81");
-    public static readonly Brush Red2 = U.B("#ff4d6a");
-    public static readonly Brush Yellow = U.B("#f2c45a");
-    public static readonly Brush Gray = U.B("#8b8599");
-    public static readonly Brush Teal = U.B("#7fd6cc");
+    public static readonly Brush Green = N(_p.Green);
+    public static readonly Brush Red = N(_p.Red);
+    public static readonly Brush Red2 = N(_p.Red2);
+    public static readonly Brush Yellow = N(_p.Yellow);
+    public static readonly Brush Gray = N(_p.Gray);
+    public static readonly Brush Teal = N(_p.Teal);
+    public static readonly Brush Link = N(_p.Link);
+    public static readonly Brush Code = N(_p.Code);
+    public static readonly Brush Spoiler = N("#3d3358");
 
-    public static readonly Brush TitleBar = U.B("#6B0A0618");
-    public static readonly Brush Rail = U.B("#4D0A0618");
-    public static readonly Brush Side = U.W(.045);
-    public static readonly Brush Main = U.W(.025);
-    public static readonly Brush Members = U.W(.035);
-    public static readonly Brush Line = U.W(.07);
-    public static readonly Brush Hover = U.W(.07);
-    public static readonly Brush Active = U.W(.13);
-    public static readonly Brush Input = U.W(.08);
-    public static readonly Brush InputLine = U.W(.12);
-    public static readonly Brush Card = U.B("#4D0A0618");
-    public static readonly Brush Dark = U.B("#FA281F40");
-    public static readonly Brush MentionBg = U.B("#26ffb98f");
-    public static readonly Brush MentionFg = U.B("#ffd0b0");
-    public static readonly Brush MentionedRow = U.B("#14ffb98f");
+    public static readonly Brush TitleBar = N("#6B0A0618");
+    public static readonly Brush Rail = N("#4D0A0618");
+    public static readonly Brush Side = Ink(.045);
+    public static readonly Brush Main = Ink(.025);
+    public static readonly Brush Members = Ink(.035);
+    public static readonly Brush Line = Ink(.07);
+    public static readonly Brush Hover = Ink(.07);
+    public static readonly Brush Active = Ink(.13);
+    public static readonly Brush Input = Ink(.08);
+    public static readonly Brush InputLine = Ink(.12);
+    public static readonly Brush Card = N("#4D0A0618");
+    public static readonly Brush Dark = N("#FA281F40");
+    public static readonly Brush MentionBg = N("#26ffb98f");
+    public static readonly Brush MentionFg = N("#ffd0b0");
+    public static readonly Brush MentionedRow = N("#14ffb98f");
     public static readonly Brush Transparent = new SolidColorBrush(Colors.Transparent);
 
     public static LinearGradientBrush AccentGradient() => new()
@@ -187,9 +266,9 @@ public static class Theme
         };
         // szkło Windows: kolory motywu jako półprzezroczysty odcień nad rozmytym pulpitem
         var glass = GlassOn;
-        string A(string c, string a) => glass ? "#" + a + c[1..] : c;
+        string A(string c, string a) => glass ? "#" + (_p.Light ? "E0" : a) + c[1..] : c; // jasny motyw kryje mocniej — pulpit pod spodem bywa ciemny, a tekst jest ciemny
         var g = new Grid { Background = U.B(A(_p.Base, "8C")), IsHitTestVisible = false };
-        if (Name == "midnight") return g; // OLED: czysta czerń
+        if (_p.Flat) return g; // OLED: czysta czerń
         g.Children.Add(Blob(A(_p.B1, "B3"), .08, .08, .62, .75));
         g.Children.Add(Blob(A(_p.B2, "B3"), .92, .14, .58, .70));
         g.Children.Add(Blob(A(_p.B3, "B3"), .70, 1.05, .60, .60));
@@ -235,8 +314,10 @@ public static class U
         return _brushes[hex] = new SolidColorBrush(C(hex));
     }
 
-    /// <summary>Biały z przezroczystością (jak rgba(255,255,255,a) na stronie).</summary>
-    public static SolidColorBrush W(double a) => new(Color.FromArgb((byte)Math.Round(a * 255), 255, 255, 255));
+    /// <summary>Nakładka z przezroczystością: biała na ciemnych motywach (jak rgba(255,255,255,a) na stronie), ciemna na jasnych.</summary>
+    public static SolidColorBrush W(double a) => new(Theme.InkA(a));
+    /// <summary>Zawsze biały z przezroczystością — na zdjęciach, filmach i stałych kolorowych tłach.</summary>
+    public static SolidColorBrush WW(double a) => new(Color.FromArgb((byte)Math.Round(a * 255), 255, 255, 255));
 
     public static SolidColorBrush Alpha(string hex, double a) { var c = C(hex); return new SolidColorBrush(Color.FromArgb((byte)Math.Round(a * 255), c.R, c.G, c.B)); }
 

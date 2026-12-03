@@ -171,6 +171,7 @@ public sealed partial class GibCordClient : IAsyncDisposable
         _fresh.Clear();
         ActiveChannelId = 0;
         ActiveThreadId = 0;
+        Entrance = null; // 6.9.1: dźwięki wejścia poprzedniego konta
         _ui(Store.Reset);
     }
 
@@ -202,9 +203,11 @@ public sealed partial class GibCordClient : IAsyncDisposable
         if (session == _session && Status != GatewayStatus.Connected) await RefreshState();
     }
 
+    long _infoAt;
+    /// <summary>/api/info: wersja i funkcje serwera. Po nim <see cref="SeasonChanged"/> (zima, motywy zależne od wersji serwera).</summary>
     async Task LoadInfo()
     {
-        try { Info = await Api.GetInfo(); _ui(() => SeasonChanged?.Invoke()); } catch { }
+        try { Info = await Api.GetInfo(); _infoAt = Environment.TickCount64; _ui(() => SeasonChanged?.Invoke()); } catch { }
     }
 
     public async Task Stop()
@@ -402,7 +405,11 @@ public sealed partial class GibCordClient : IAsyncDisposable
         {
             // v2: wznowione połączenie — przegapione zdarzenia przyjdą zaraz po hello, stan zostaje (bez pobierania całości)
             if (ev.Data.Long("v") == 2 && ev.Data.Bool("resumed") == true && Store.Loaded) { if (_gw is not null) _ = _gw.Send(new { t = "visibility", visible = _visible }); }
-            else _ = RefreshState();
+            else
+            {
+                _ = RefreshState();
+                if (Info is not null && Environment.TickCount64 - _infoAt > 30_000) _ = LoadInfo(); // 6.9.1: serwer mógł się zaktualizować — nowe funkcje bez ponownego uruchamiania aplikacji
+            }
             RejoinVoiceAfterReconnect(); _ = FlushOutbox(); return;
         }
         if (_during is not null && Replayable.Contains(ev.Type) && _during.Count < 2000) _during.Add(ev);
@@ -805,6 +812,53 @@ public sealed partial class GibCordClient : IAsyncDisposable
             return null;
         }
         catch (Exception ex) { return Friendly(ex); }
+    }
+
+    /// <summary>6.9.1: czy serwer ma daną funkcję (/api/info → features). Bez flagi (serwer sprzed 6.9.1 albo brak danych) — funkcja schowana.</summary>
+    public bool Feature(string name) => Offline || Info?.Has(name) == true;
+    /// <summary>6.9.1: nowe motywy (też jasne), własny motyw i ikony. Serwer nie ma dla nich osobnej flagi (zapisuje settings jak leci), więc znakiem wersji 6.9.1 jest styl nicku.</summary>
+    public bool ThemesReady => Feature("nameStyles");
+
+    /// <summary>
+    /// 6.9.1: super reakcja. Zwykła moja reakcja tym emoji zostaje podniesiona; druga super reakcja tym samym emoji ją zdejmuje (jak na stronie).
+    /// Wybuch rysujemy z ramki reaction_update (pole burst), nie stąd.
+    /// </summary>
+    public async Task<string?> SuperReaction(Message m, string emoji)
+    {
+        if (!Feature("superReactions")) return await ToggleReaction(m, emoji);
+        var off = m.Reactions.Find(r => r.Emoji == emoji)?.SuperIds?.Contains(Store.Me.Id) == true;
+        try
+        {
+            if (off) await Api.RemoveReaction(m.Id, emoji); else await Api.AddReaction(m.Id, emoji, super: true);
+            return null;
+        }
+        catch (Exception ex) { return Friendly(ex); }
+    }
+
+    Task _settingsQueue = Task.CompletedTask;
+    /// <summary>
+    /// 6.9.1: zapis wybranych ustawień konta. Serwer podmienia całe „settings”, więc zawsze idzie komplet: to, co jest na koncie w chwili wysyłania,
+    /// plus zmiana. Zapisy idą po kolei — dwa szybkie kliknięcia nie gubią się nawzajem. Nieznanych wartości (np. motywu z nowszej strony) nie rusza.
+    /// Błąd = wyjątek (nic się nie zmieniło).
+    /// </summary>
+    public Task PatchSettings(Dictionary<string, object?> patch)
+    {
+        var prev = _settingsQueue;
+        var t = Go();
+        _settingsQueue = t.ContinueWith(_ => { }, TaskScheduler.Default);
+        return t;
+        async Task Go()
+        {
+            await prev;
+            var all = new Dictionary<string, object?>();
+            if (Store.Me.Settings.ValueKind == JsonValueKind.Object)
+                foreach (var p in Store.Me.Settings.EnumerateObject()) all[p.Name] = p.Value;
+            foreach (var (k, v) in patch) all[k] = v;
+            User me;
+            if (Offline) { me = Store.Me.Copy(); me.Settings = JsonSerializer.SerializeToElement(all, Json.Options); }
+            else me = await Api.PatchMe(new { settings = all });
+            Store.Apply(new GatewayEvent("user_update", JsonSerializer.SerializeToElement(new { user = me }, Json.Options)));
+        }
     }
 
     /// <summary>„pisze…” — najwyżej co 3 s na kanał (albo wątek: klucz ujemny).</summary>

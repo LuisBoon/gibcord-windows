@@ -159,7 +159,7 @@ public sealed partial class BoardPanel
 
     static Border Card(FrameworkElement child) => new()
     {
-        Child = child, Background = U.B("#ff241a3d"), CornerRadius = new CornerRadius(18), Padding = U.Th(22, 16), BorderBrush = U.W(.14), BorderThickness = U.Th(1),
+        Child = child, Background = Theme.Surface, CornerRadius = new CornerRadius(18), Padding = U.Th(22, 16), BorderBrush = U.W(.14), BorderThickness = U.Th(1),
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 420,
     };
 
@@ -288,7 +288,7 @@ public sealed partial class BoardPanel
         var two = new Grid { ColumnSpacing = 10 }.Cols("*", "*").Add(U.V(4, U.T("Ile razy rysuje każdy", 12, U.Semi, Theme.Mu), rounds).At(0, 0), U.V(4, U.T("Czas na rysunek", 12, U.Semi, Theme.Mu), secs).At(0, 1));
         var body = U.V(10, U.T($"Jedna osoba rysuje hasło, reszta zgaduje — wpisując albo na głos. Rysujący zmienia się co turę, a za szybkie zgadnięcie jest więcej punktów. Gra {people} {Format.Plural(people, "osoba", "osoby", "osób")}.", 13, null, Theme.Mu, wrap: true),
             U.V(4, U.T("Hasła", 12, U.Semi, Theme.Mu), cat), customBox, two).With(x => x.Width = 420);
-        var d = new AppDialog { Title = "Kalambury", Content = body, PrimaryButtonText = "Zaczynamy", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = _sh.XamlRoot, RequestedTheme = ElementTheme.Dark };
+        var d = new AppDialog { Title = "Kalambury", Content = body, PrimaryButtonText = "Zaczynamy", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = _sh.XamlRoot, RequestedTheme = Theme.El };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         var key = Cats[Math.Max(0, cat.SelectedIndex)].Key;
         p.KalCategory = key; p.KalRounds = rounds.SelectedIndex + 1; p.KalSecs = secVals[Math.Max(0, secs.SelectedIndex)]; p.Save();

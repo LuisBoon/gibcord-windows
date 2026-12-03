@@ -66,7 +66,7 @@ static class People
         {
             Title = title, Content = U.V(10, search, chips, new ScrollViewer { Content = list, Height = 340 }).With(p => p.Width = 420),
             PrimaryButtonText = okLabel(0), IsPrimaryButtonEnabled = false, CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         Draw();
         search.Loaded += (_, _) => search.Focus(FocusState.Programmatic);
@@ -162,7 +162,7 @@ static class People
                     U.T("NAZWA GRUPY", 11, U.Bold, Theme.Mu2), name,
                     U.T($"OSOBY — {d.UserIds.Count}/10", 11, U.Bold, Theme.Mu2), members, add, U.HLine(.1), leave).With(p => p.Width = 400),
             },
-            PrimaryButtonText = "Zapisz nazwę", CloseButtonText = "Zamknij", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = "Zapisz nazwę", CloseButtonText = "Zamknij", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         var res = await dlg.ShowAsync();
         if (after is not null) { await after(); return; }

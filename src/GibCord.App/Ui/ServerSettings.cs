@@ -157,7 +157,7 @@ public sealed partial class ServerSettingsPage : Grid
     AppDialog Dialog(string title, UIElement content, string ok, bool danger = false) => new()
     {
         Title = title, Content = new ScrollViewer { Content = content, MaxHeight = 560 }, PrimaryButtonText = ok, CloseButtonText = "Anuluj",
-        DefaultButton = danger ? ContentDialogButton.Close : ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+        DefaultButton = danger ? ContentDialogButton.Close : ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = Theme.El,
     };
 
     static SwitchField Toggle(string header, bool on) => new() { Header = U.T(header, 13.5, U.Semi), IsOn = on, OnContent = "Tak", OffContent = "Nie" };
@@ -208,6 +208,26 @@ public sealed partial class ServerSettingsPage : Grid
                     ["levels"] = levels.IsOn, ["levelMessages"] = msgs.IsOn, ["levelChannelId"] = chan.SelectedIndex > 0 ? texts[chan.SelectedIndex - 1].Id : null,
                 })), "Zapisano ustawienia poziomów");
             }, 34).With(b => b.HorizontalAlignment = HorizontalAlignment.Left)));
+
+        // 6.9.1: wygląd nicków i dźwięki wejścia (zapis od razu)
+        if (_sh.C.Feature("nameStyles") || _sh.C.Feature("entranceSounds"))
+        {
+            SwitchField Now(string header, bool on, string key, string ok)
+            {
+                var t = Toggle(header, on);
+                var skip = false;
+                t.Toggled += async (_, _) =>
+                {
+                    if (skip) return;
+                    if (!await Run(async () => ApplyServer(await Api.PatchJson($"servers/{_sid}", new Dictionary<string, object?> { [key] = t.IsOn })), ok)) { skip = true; t.IsOn = !t.IsOn; skip = false; }
+                };
+                return t;
+            }
+            _body.Add(Card(Label("Wygląd i dźwięki członków"),
+                _sh.C.Feature("nameStyles") ? Now("Style nicków (czcionka, kolory, efekt)", srv.NameStyles, "nameStyles", "Zapisano") : null,
+                _sh.C.Feature("nameStyles") ? U.T("Włączone: styl wygrywa z kolorem roli. Wyłączone: nicki jak dotąd, w kolorze roli.", 12, null, Theme.Mu2, wrap: true) : null,
+                _sh.C.Feature("entranceSounds") ? Now("Dźwięki wejścia na kanałach głosowych", srv.EntranceSounds, "entranceSounds", "Zapisano") : null));
+        }
 
         // zaproszenie
         _body.Add(Card(Label("Zaproszenie"), U.T("Każdy z tym linkiem może dołączyć (zbanowani nie).", 13, null, Theme.Mu, wrap: true),
@@ -490,7 +510,7 @@ public sealed partial class ServerSettingsPage : Grid
                     roles.Children.Add(U.Box(U.H(4, new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 7, Height = 7, Fill = U.B(r.Color ?? "#8b8599") }, U.T(r.Name, 11, U.Semi)), U.W(.07), 6, U.Th(6, 1)));
                 var timeout = m.TimeoutUntil is long t && t > Format.NowMs() ? U.Box(U.T("wyciszony do " + Format.When(t), 10.5, U.Bold, Theme.OnAccent), Theme.Yellow, 6, U.Th(6, 1)) : null;
                 var g = new Grid { Padding = U.Th(10, 6) }.Cols("auto", "*", "auto").Add(new Avatar(34, true).Set(S, Api, uid, srv, true).At(0, 0),
-                    U.V(2, U.H(6, U.T(S.NameOf(uid, srv), 14, U.Semi, U.B(S.NameColor(uid, srv))), U.T("@" + (S.U(uid)?.Username ?? ""), 11.5, null, Theme.Mu2), srv.OwnerId == uid ? U.T("👑", 11) : null, timeout),
+                    U.V(2, U.H(6, U.T(S.NameOf(uid, srv), 14, U.Semi, Theme.Readable(S.NameColor(uid, srv))), U.T("@" + (S.U(uid)?.Username ?? ""), 11.5, null, Theme.Mu2), srv.OwnerId == uid ? U.T("👑", 11) : null, timeout),
                         roles, m.JoinedAt > 0 ? U.T("Dołączył(a) " + Format.Local(m.JoinedAt).ToString("d MMM yyyy", Format.Pl), 11, null, Theme.Mu2) : null).With(p => p.Margin = U.Th(12, 0)).At(0, 1));
                 var more = U.IconButton("", "Akcje", () => { }, 14, 32);
                 var fly = UserMenu.Build(_sh, uid, srv);

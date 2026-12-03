@@ -128,7 +128,7 @@ static class Events
                 Content = U.V(8, U.T("Nazwa", 12.5, U.Semi, Theme.Mu), name, U.T("Kiedy", 12.5, U.Semi, Theme.Mu), new Grid { ColumnSpacing = 8 }.Cols("*", "auto").Add(date.At(0, 0), time.At(0, 1)),
                     hasEnd, endTime, U.T("Gdzie", 12.5, U.Semi, Theme.Mu), place, location, U.T("Opis", 12.5, U.Semi, Theme.Mu), desc).With(p => p.Width = 400),
             },
-            PrimaryButtonText = ev is null ? "Utwórz" : "Zapisz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = ElementTheme.Dark,
+            PrimaryButtonText = ev is null ? "Utwórz" : "Zapisz", CloseButtonText = "Anuluj", DefaultButton = ContentDialogButton.Primary, XamlRoot = sh.XamlRoot, RequestedTheme = Theme.El,
         };
         if (await d.ShowAsync() != ContentDialogResult.Primary) return;
         if (name.Text.Trim().Length == 0 || date.Date is not { } day) { sh.Info("Podaj nazwę i dzień wydarzenia", true); return; }

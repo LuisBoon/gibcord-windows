@@ -125,7 +125,7 @@ public sealed class QuickSwitcher : Grid
     {
         _sh = sh;
         Width = 560;
-        var frame = new Border { CornerRadius = new CornerRadius(16), Background = U.B("#F7281f40"), BorderBrush = U.W(.16), BorderThickness = U.Th(1) };
+        var frame = new Border { CornerRadius = new CornerRadius(16), Background = Theme.Surface, BorderBrush = U.W(.16), BorderThickness = U.Th(1) };
         Children.Add(frame);
         _q = new TextBox { PlaceholderText = "Dokąd idziemy? Kanał, serwer, osoba…", FontSize = 16, BorderThickness = U.Th(0), Padding = U.Th(16, 14), FontFamily = Theme.Font };
         foreach (var k in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused" }) _q.Resources[k] = Theme.Transparent;
@@ -255,24 +255,27 @@ public static class ProfileCard
             if (err is not null) sh.Info(err, true);
         };
         var head = U.V(0, U.T("NOTATKA · WIDZISZ TYLKO TY", 10.5, U.Bold, Theme.Mu2), where); // dopisek pod spodem — obok nachodził na tytuł
-        return U.Box(U.V(4, head, box), U.B("#4D0A0618"), 12, U.Th(12, 8, 12, 6), Theme.AccentA(.35), 1);
+        return U.Box(U.V(4, head, box), Theme.Card, 12, U.Th(12, 8, 12, 6), Theme.AccentA(.35), 1);
     }
 
     /// <summary>
     /// Karta profilu. <paramref name="preview"/> — podgląd w ustawieniach (szkic zmian, bez przycisków); <paramref name="fx"/> — odegraj efekt profilu.
     /// 6.4: ramka wokół awatara, kolory karty (gradient z góry c1 → c2, tekst jasny albo ciemny z jasności), efekt i wizytówka.
+    /// 6.9.1: na serwerze karta pokazuje profil z tego serwera. <paramref name="at"/> i <paramref name="nick"/> — podgląd profilu na wybranym serwerze.
     /// </summary>
-    public static FrameworkElement? Build(Shell sh, long uid, Action close, GibCord.Core.User? preview = null, bool fx = true)
+    public static FrameworkElement? Build(Shell sh, long uid, Action close, GibCord.Core.User? preview = null, bool fx = true, Server? at = null, string? nick = null)
     {
         var s = sh.S;
-        var u = preview ?? s.U(uid);
+        var srv = at ?? (sh.ServerId > 0 && (preview is null || !sh.C.Feature("serverProfiles")) ? s.ServerById(sh.ServerId) : null); // podgląd „Ogólny” — bez serwera
+        var u = preview ?? s.ProfileOf(uid, srv);
         if (u is null) return null;
         var api = sh.C.Api;
-        var srv = sh.ServerId > 0 ? s.ServerById(sh.ServerId) : null;
         var theme = ProfileLook.ValidTheme(u.ProfileTheme) ? u.ProfileTheme! : null;
         var light = theme is not null && ProfileLook.IsLight(theme[0], theme[1]);
-        Brush fg = light ? U.B("#16121f") : Theme.Fg, mu = light ? U.Alpha("#16121f", .74) : Theme.Mu, mu2 = light ? U.Alpha("#16121f", .6) : Theme.Mu2;
-        Brush boxBg = theme is null ? U.B("#4D0A0618") : light ? U.Alpha("#ffffff", .45) : U.Alpha("#000000", .28);
+        Brush fg = theme is null ? Theme.Fg : light ? U.B("#16121f") : Theme.OnDark, mu = theme is null ? Theme.Mu : light ? U.Alpha("#16121f", .74) : U.WW(.66), mu2 = theme is null ? Theme.Mu2 : light ? U.Alpha("#16121f", .6) : U.WW(.5);
+        // jasny motyw aplikacji, ciemna karta: pola z przyciskami i notatką mają kolory aplikacji, więc dostają własne tło
+        var island = theme is not null && Theme.Light && !light;
+        Brush boxBg = theme is null ? Theme.Card : light ? U.Alpha("#ffffff", .45) : U.Alpha("#000000", .28);
         var bannerBrush = u.BannerImage is { } bi && api.Abs(bi) is { } bu
             ? (Brush)new ImageBrush { ImageSource = Images.Get(bu, 680), Stretch = Stretch.UniformToFill }
             : u.Banner is { } bc ? U.B(bc) : theme is not null ? U.B(theme[0]) : Theme.AccentGradient();
@@ -283,8 +286,11 @@ public static class ProfileCard
         av.Margin = U.Th(16, -44, 0, 0);
         var body = U.V(10);
         body.Padding = U.Th(16, 6, 16, 16);
-        var nameRow = U.H(8, U.T(preview is not null ? u.Name : s.NameOf(uid, srv), 20, U.Bold, fg));
-        if (u.Staff) nameRow.Add(U.Box(U.T("Właściciel GibCorda", 10, U.Bold, Theme.OnAccent), U.B("#f2a93b"), 6, U.Th(6, 2)));
+        var shown = nick is { Length: > 0 } ? nick : preview is not null ? u.Name : s.NameOf(uid, srv);
+        var nameStyle = preview is not null ? at is { NameStyles: false } ? null : u.NameStyle : s.NameStyleOf(uid, srv);
+        // 6.9.1: styl nicku dopasowany do kolorów karty
+        var nameRow = U.H(8, NameView.Make(shown, 20, U.Bold, nameStyle, s.NameColor(uid, srv), fg, theme is null ? null : [Rgb.Hex(theme[0]), Rgb.Hex(theme[1])]));
+        if (u.Staff) nameRow.Add(U.Box(U.T("Właściciel GibCorda", 10, U.Bold, Theme.OnColor), U.B("#f2a93b"), 6, U.Th(6, 2)));
         body.Add(nameRow);
         var sub = "@" + u.Username + (string.IsNullOrEmpty(u.Pronouns) ? "" : " · " + u.Pronouns);
         body.Add(U.T(sub, 12.5, null, mu).With(t => t.Margin = U.Th(0, -8, 0, 0)));
@@ -331,7 +337,7 @@ public static class ProfileCard
         {
             var wrap = new WrapPanel { Spacing = 6 };
             foreach (var r in roles)
-                wrap.Children.Add(U.Box(U.H(6, new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, Fill = U.B(r.Color ?? "#8b8599") }, U.T(r.Name, 12, U.Semi, fg)), light ? U.Alpha("#000000", .07) : U.W(.07), 8, U.Th(8, 3)));
+                wrap.Children.Add(U.Box(U.H(6, new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, Fill = U.B(r.Color ?? "#8b8599") }, U.T(r.Name, 12, U.Semi, fg)), theme is null ? U.W(.07) : light ? U.Alpha("#000000", .07) : U.WW(.07), 8, U.Th(8, 3)));
             body.Add(Card("Role", wrap));
         }
         if (u.Birthday is { Length: >= 10 } bd && DateTime.TryParse(bd, out var bday))
@@ -341,14 +347,14 @@ public static class ProfileCard
         if (s.MemberOf(srv, uid) is { JoinedAt: > 0 } mem) since.Children.Add(U.V(2, U.T("NA SERWERZE OD", 10.5, U.Bold, mu2), U.T(Format.Local(mem.JoinedAt).ToString("d MMM yyyy", Format.Pl), 13, null, fg)));
         if (s.Friends.GetValueOrDefault(uid) is { Status: "friends", Since: > 0 } fr) since.Children.Add(U.V(2, U.T("ZNAJOMI OD", 10.5, U.Bold, mu2), U.T(Format.Local(fr.Since).ToString("d MMM yyyy", Format.Pl), 13, null, fg)));
         body.Add(U.Box(since, boxBg, 12, U.Th(12, 10)));
-        if (preview is null && srv is { Levels: true } && s.MemberOf(srv, uid) is not null && !sh.C.Offline) body.Add(U.Box(Levels.Progress(sh, srv, uid), boxBg, 12, U.Th(12, 10)));
+        if (preview is null && srv is { Levels: true } && s.MemberOf(srv, uid) is not null && !sh.C.Offline) body.Add(U.Box(Levels.Progress(sh, srv, uid), island ? Theme.Surface : boxBg, 12, U.Th(12, 10)));
         if (u.Badges.Count > 0)
         {
             var badges = new WrapPanel { Spacing = 6 };
-            foreach (var b in u.Badges) badges.Children.Add(U.Box(U.T(BadgeName(b), 11.5, U.Semi, fg), light ? U.Alpha("#000000", .08) : U.W(.08), 8, U.Th(8, 3)));
+            foreach (var b in u.Badges) badges.Children.Add(U.Box(U.T(BadgeName(b), 11.5, U.Semi, fg), theme is null ? U.W(.08) : light ? U.Alpha("#000000", .08) : U.WW(.08), 8, U.Th(8, 3)));
             body.Add(Card("Odznaki", badges));
         }
-        if (preview is null && uid != s.Me.Id) body.Add(NoteCard(sh, uid));
+        if (preview is null && uid != s.Me.Id) body.Add(island ? new Border { Child = NoteCard(sh, uid), Background = Theme.Surface, CornerRadius = new CornerRadius(12) } : NoteCard(sh, uid));
         if (preview is null && uid != s.Me.Id)
         {
             var btns = new Grid { ColumnSpacing = 8 }.Cols("*", "*");
@@ -368,7 +374,7 @@ public static class ProfileCard
             more.Background = U.W(.1);
             more.Flyout = UserMenu.Build(sh, uid, srv, sh.CurrentChat);
             btns.Add(more.At(0, 2));
-            body.Add(btns);
+            body.Add(island ? new Border { Child = btns, Background = Theme.Surface, CornerRadius = new CornerRadius(14), Padding = U.Th(8) } : btns);
         }
         var layer = ProfileFx.Layer();
         var grid = new Grid { Width = 320 }.Rows("auto", "auto", "auto").Add(banner.At(0), av.At(1), body.At(2), layer.At(0, 0, rowSpan: 3));
