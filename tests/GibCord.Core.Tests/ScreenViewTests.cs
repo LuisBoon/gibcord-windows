@@ -156,8 +156,11 @@ public sealed class ScreenViewLiveTests
             var reporter = Task.Run(async () => { while (!rep.IsCancellationRequested) { b.ReportScreenView(31, "test", size); await Task.Delay(66); } });
             await Task.Delay(1000);
             Assert.Equal("high", b.ScreenLayer(31));
-            var low = await Until(() => b.ScreenLayer(31) == "low" && feed!.Height > 0 && feed.Height <= H / 2, 15000);
-            Assert.True(low, $"Mały podgląd: oczekiwano niższej warstwy, jest {b.ScreenLayer(31)} / {feed!.Height}px po {Environment.TickCount64 - t0} ms");
+            // 6.9.2: ekran idzie w jednej warstwie (bez simulcastu — koder programowy), więc o niższą warstwę prosimy, ale obraz zostaje pełny i dalej płynie
+            var low = await Until(() => b.ScreenLayer(31) == "low", 15000);
+            Assert.True(low, $"Mały podgląd: oczekiwano prośby o niższą warstwę, jest {b.ScreenLayer(31)} po {Environment.TickCount64 - t0} ms");
+            var stillFull = await Until(() => feed!.Height >= H, 5000);
+            Assert.True(stillFull, $"Jedna warstwa: obraz powinien zostać pełny ({feed!.Height}px)");
 
             // pełny ekran: prośba od razu, obraz wraca do pełnej warstwy
             size = 1440;
@@ -168,8 +171,8 @@ public sealed class ScreenViewLiveTests
 
             // przestajemy zgłaszać (np. przejście na kanał tekstowy) → po chwili najniższa
             rep.Cancel(); await reporter;
-            var hidden = await Until(() => b.ScreenLayer(31) == "low" && feed!.Height <= H / 2, 15000);
-            Assert.True(hidden, $"Obraz niewidoczny: oczekiwano najniższej warstwy ({b.ScreenLayer(31)} / {feed!.Height}px)");
+            var hidden = await Until(() => b.ScreenLayer(31) == "low", 15000);
+            Assert.True(hidden, $"Obraz niewidoczny: oczekiwano prośby o najniższą warstwę ({b.ScreenLayer(31)} / {feed!.Height}px)");
         }
         finally
         {
