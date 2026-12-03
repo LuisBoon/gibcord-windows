@@ -475,6 +475,7 @@ public sealed class MainWindow : Window
         _host.Children.Clear();
         _shell = new Shell(this);
         _host.Children.Add(_shell);
+        App.Log("Widok główny: obsługi " + Client.HandlerCounts); // 6.9.2: po przebudowie liczby muszą zostać te same
         TitleBar.SetShellMode(true);
         UpdateTitleBarRegions();
     }
@@ -908,6 +909,13 @@ public sealed class MainWindow : Window
             if (Options.View is "profile" or "profil64" or "kartaserwer") _shell?.ShowProfileDemo();
             if (Options.View == "e2eekod" && _shell is { } esh) Ui.E2eeUi.ShowInfo(esh, esh.ChannelId); // 6.4: okienko z kodem bezpieczeństwa
             if (Options.View == "emoji") _shell?.ShowPickerDemo();
+            if (Options.View == "przebudowy") // 6.9.2: próba wycieku — pięć przebudów widoku (zmiana motywu) i te same liczby podpiętych obsług
+            {
+                var przed = Client.HandlerCounts;
+                for (var i = 0; i < 5; i++) { ApplyTheme(i % 2 == 0 ? "midnight" : "glass"); await Task.Delay(400); }
+                var po = Client.HandlerCounts;
+                App.Log(po == przed ? $"Przebudowy: OK ({po})" : $"Przebudowy: WYCIEK — przed {przed}, po 5 przebudowach {po}");
+            }
             if (Options.View == "menu") _shell?.DemoMenu();
             if (Options.View == "confirm") _shell?.DemoConfirm();
             if (Options.View == "screenpick" && _shell is { } sp) Ui.ScreenPicker.Show(sp);

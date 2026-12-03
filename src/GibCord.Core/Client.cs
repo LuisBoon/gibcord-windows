@@ -72,6 +72,8 @@ public sealed partial class GibCordClient : IAsyncDisposable
     public Task SendLive(object o) => _gw is null || Offline ? Task.CompletedTask : _gw.Send(o);
     /// <summary>6.1: zmiana pory roku (zima) z serwera.</summary>
     public event Action? SeasonChanged;
+    /// <summary>6.9.2: ile obsług jest podpiętych pod zdarzenia okna — po przebudowie widoku nie może ich przybywać (wyciek = kalambury „po 3 razy”).</summary>
+    public string HandlerCounts => $"Live={Live?.GetInvocationList().Length ?? 0}, VoiceChanged={VoiceChanged?.GetInvocationList().Length ?? 0}, SeasonChanged={SeasonChanged?.GetInvocationList().Length ?? 0}";
     /// <summary>Nowe zgłoszenie na serwerze, który moderuję (albo zatrzymana wiadomość automoderacji).</summary>
     public event Action<JsonElement>? ReportCreated;
     /// <summary>Przypomnienie o wydarzeniu (15 min przed albo start: inMinutes = 0).</summary>

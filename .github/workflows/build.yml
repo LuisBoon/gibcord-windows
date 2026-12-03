@@ -150,6 +150,21 @@ jobs:
           $log = Join-Path $env:LOCALAPPDATA 'GibCord6-dane\dziennik.txt'
           if (Test-Path $log) { Copy-Item $log zrzuty\dziennik-691.txt -Force; Get-Content $log -Encoding utf8 -Tail 400 | Where-Object { $_ -match 'Błąd|Nieobsłużony|Styl nicku|Motyw|Ikona|Super reakcja|Połysk|nie da się narysować' } | Select-Object -Last 40 }
 
+      # 6.9.2: próba wycieku — pięć przebudów widoku (jak przy przeklikiwaniu motywów) nie może dokładać obsług zdarzeń.
+      # Wyciek = kalambury i tablica „po kilka razy”, spadek płynności. Bez continue-on-error: wyciek zatrzymuje wydanie.
+      - name: Próba wycieku (przebudowa widoku)
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force zrzuty | Out-Null
+          $log = Join-Path $env:LOCALAPPDATA 'GibCord6-dane\dziennik.txt'
+          $out = Join-Path $pwd 'zrzuty\przebudowy.png'
+          $p = Start-Process -FilePath publish\GibCord.exe -ArgumentList '--demo','--view','przebudowy','--screenshot',"`"$out`"" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Próba wycieku: przekroczony czas' }
+          $wynik = Get-Content $log -Encoding utf8 | Where-Object { $_ -match 'Przebudowy: |Widok główny: ' } | Select-Object -Last 8
+          $wynik | ForEach-Object { Write-Host $_ }
+          if (-not ($wynik -match 'Przebudowy: OK')) { throw 'Próba wycieku: po przebudowach widoku przybyło obsług zdarzeń (albo próba się nie odbyła)' }
+
       # oszczędzanie (6.4.2): ile GibCord zajmuje w różnych stanach okna (runner nie ma karty graficznej — rysowanie okna idzie
       # na procesorze, więc procent dla widocznego okna jest zawyżony; pamięć i stany bez rysowania są miarodajne).
       # „gra” = grasz, okno widać obok; „zasłonięte” = gra na pełnym ekranie przykrywa okno; „schowane” = okno w zasobniku
@@ -345,11 +360,15 @@ jobs:
       # Developer CLI. Logowanie: aplikacja Entra „GibCord CI (Sklep)” z rolą Manager w Partner Center (sekrety MSSTORE_*).
       # Bez kompletu sekretów krok się pomija. Zgłoszenie idzie od razu do certyfikacji (zwykle od kilku godzin do 3 dni).
       - name: Sklep Microsoft — narzędzie msstore
-        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-beta')
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-beta') && vars.SKLEP_WSTRZYMAJ != '1'
         uses: microsoft/setup-msstore-cli@v1
 
+      # 6.9.2: zmienna repozytorium SKLEP_WSTRZYMAJ=1 — wydanie bez wysyłki do Sklepu (nowe zgłoszenie kasuje to, które czeka na certyfikację)
+      - name: Sklep Microsoft — wstrzymane
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-beta') && vars.SKLEP_WSTRZYMAJ == '1'
+        run: echo "::notice::Sklep wstrzymany (SKLEP_WSTRZYMAJ=1) — ta wersja nie poszła do Sklepu; wyślij ją później przez „Sklep — wyślij wydanie”"
       - name: Sklep Microsoft — nowa wersja
-        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-beta')
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-beta') && vars.SKLEP_WSTRZYMAJ != '1'
         shell: pwsh
         env:
           MSSTORE_TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}

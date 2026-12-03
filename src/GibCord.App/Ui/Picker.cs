@@ -252,6 +252,7 @@ public static class Picker
             }
             if (gifsOn) ModeBtn("trend", "Na czasie");
             ModeBtn("fav", "★ Ulubione");
+            if (gifGrid.Parent is Panel gp) gp.Children.Remove(gifGrid); // 6.9.2: druga wizyta w zakładce (np. „Ulubione” → „Na czasie”) wywalała aplikację (0x800F1000)
             gifGrid.Children.Clear();
             gifGrid.ColumnDefinitions.Clear();
             gifGrid.Cols("*", "*");

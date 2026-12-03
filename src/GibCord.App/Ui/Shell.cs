@@ -87,11 +87,15 @@ public sealed class Shell : Grid
         snow.At(0, 0, colSpan: 6);
         Canvas.SetZIndex(snow, 90);
         this.Add(snow);
-        C.SeasonChanged += Winter.Notify;
+        // 6.9.2: te trzy obsługi trzeba odpiąć w Detach — wcześniej każda przebudowa widoku (zmiana motywu, inne konto) zostawiała starą,
+        // więc zdarzenia kalamburów i tablicy szły do gry po kilka razy (zgadywanie „po 3 razy”, wolne rysowanie, zostające powiadomienia)
+        _onSeason = Winter.Notify;
+        C.SeasonChanged += _onSeason;
         _ = new RadioHost(this, this); // 6.2: radio gra w tle niezależnie od tego, co jest na ekranie
-        C.VoiceChanged += () => { if (C.VoiceChannelId == 0) BoardPanel.ForgetGames(); };
+        _onVoiceGames = () => { if (C.VoiceChannelId == 0) BoardPanel.ForgetGames(); };
+        C.VoiceChanged += _onVoiceGames;
         // 6.3: tablica i scena
-        C.Live += ev =>
+        _onLive = ev =>
         {
             if (ev.Type.StartsWith("board_")) BoardPanel.OnEvent(this, ev);
             else if (ev.Type.StartsWith("zg_")) { _zg?.Notify(ev.Type); if (ev.Type == "zg_note" && ev.Data.Str("text") is { Length: > 0 } zt) Info(zt); } // 6.3 Chmurna Zagroda
@@ -99,6 +103,7 @@ public sealed class Shell : Grid
             else if (ev.Type == "interaction_reply") Info($"{S.NameOf(ev.Data.Long("botUserId") ?? 0, S.ServerOfChannel(ev.Data.Long("channelId") ?? 0))} (tylko dla Ciebie): {ev.Data.Str("content") ?? ev.Data.Prop("card").Str("title") ?? ""}");
             else StageView.OnEvent(this, ev);
         };
+        C.Live += _onLive;
         BoardPanel.StatusChanged = cid => { if (cid == C.VoiceChannelId) RefreshVoice(); };
 
         _refresh = DispatcherQueue.CreateTimer();
@@ -167,10 +172,16 @@ public sealed class Shell : Grid
     }
 
     /// <summary>Odpięcie od klienta i zwolnienie widoków (wylogowanie, bramka, zmiana motywu — inaczej stary widok żyje dalej w tle).</summary>
+    readonly Action _onSeason, _onVoiceGames;
+    readonly Action<GatewayEvent> _onLive;
+
     public void Detach()
     {
         PipWindow.CloseAll(); // okienko transmisji należy do tej sesji okna
         S.Changed -= OnChange;
+        C.SeasonChanged -= _onSeason;
+        C.VoiceChanged -= _onVoiceGames;
+        C.Live -= _onLive;
         C.StatusChanged -= OnStatus;
         C.Error -= OnError;
         C.VoiceChanged -= OnVoiceChanged;
