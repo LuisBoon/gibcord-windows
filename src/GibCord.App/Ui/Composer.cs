@@ -669,10 +669,23 @@ public sealed partial class Composer : StackPanel
             e.Handled = true;
             var r = await dv.GetBitmapAsync();
             using var s = await r.OpenReadAsync();
-            var ms = new MemoryStream();
-            await s.AsStreamForRead().CopyToAsync(ms);
-            ms.Position = 0;
-            AddStream(ms, $"wklejony-{DateTime.Now:yyyyMMdd-HHmmss}.png", "image/png", ms.Length);
+            // 6.9.2: schowek Windows daje zwykle bitmapę BMP — przerabiamy ją na PNG (wcześniej BMP szło z nazwą .png i trafiało jako plik, nie zdjęcie)
+            byte[] png;
+            try
+            {
+                var dec = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(s);
+                using var bmp = await dec.GetSoftwareBitmapAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+                using var outS = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                var enc = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, outS);
+                enc.SetSoftwareBitmap(bmp);
+                await enc.FlushAsync();
+                outS.Seek(0);
+                var tmp = new MemoryStream();
+                await outS.AsStreamForRead().CopyToAsync(tmp);
+                png = tmp.ToArray();
+            }
+            catch (Exception ex) { App.Log("Wklejony obraz: " + ex.Message); _v.Sh.Info("Nie udało się wkleić obrazka — zapisz go jako plik i dodaj spinaczem.", true); return; }
+            AddStream(new MemoryStream(png), $"wklejony-{DateTime.Now:yyyyMMdd-HHmmss}.png", "image/png", png.Length);
         }
     }
 

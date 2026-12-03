@@ -41,6 +41,17 @@ public sealed class App : Application, IXamlMetadataProvider
             Resources.MergedDictionaries.Add(new XamlControlsResources());
             Directory.CreateDirectory(DataDir);
             Prefs = Prefs.Load(DataDir);
+            // 6.9.2 (prośba właściciela): tłumienie szumów AI i usuwanie echa domyślnie wyłączone. Jednorazowo także u tych, którzy mieli dotychczasowe
+            // ustawienie domyślne (tryb AI / echo włączone) — kto chce, włączy je z powrotem w Ustawieniach → Głos i wideo.
+            if (Prefs.VoiceDefaults < 692)
+            {
+                var vo = Prefs.Voice;
+                if (vo.NoiseMode is null or "ai") vo.NoiseMode = "off";
+                vo.EchoCancellation = false;
+                Prefs.VoiceDefaults = 692;
+                Prefs.Save();
+                Log("Ustawienia dźwięku 6.9.2: tłumienie AI i usuwanie echa wyłączone (nowe domyślne)");
+            }
             GibCord.Core.GibCordApi.UserAgent = "GibCord-Windows/" + Updater.Version; // pełna wersja (np. 6.0.10) — panel admina: kto ma którą
             // 6.9.1: --motyw ID [--kolory #akcent,#tło] — zrzuty CI w dowolnym motywie, bez zapisu w ustawieniach
             var colors = Options.Arg("--kolory")?.Split(',');

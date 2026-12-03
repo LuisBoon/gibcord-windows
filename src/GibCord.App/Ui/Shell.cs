@@ -856,12 +856,25 @@ public sealed class Shell : Grid
             BorderBrush = U.W(.14), BorderThickness = U.Th(1), MaxWidth = 520,
             Child = U.HG(10, U.I(error ? "" : "", 15, error ? Theme.OnDark : null), U.T(msg, 13.5, U.Semi, error ? Theme.OnDark : null, wrap: true)),
         };
+        ToastAdd(b, error ? 6 : 3.5);
+    }
+
+    // 6.9.2: zegar zamykający komunikat trzymamy w polu — sam DispatcherQueueTimer bez żadnego odwołania potrafi zniknąć przy sprzątaniu pamięci
+    // i wtedy komunikat zostawał na ekranie na zawsze. Do tego klik zamyka komunikat, a przeterminowane znikają przy każdym nowym.
+    readonly HashSet<DispatcherQueueTimer> _toastTimers = [];
+    void ToastAdd(FrameworkElement b, double seconds)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var old in _toasts.Children.OfType<FrameworkElement>().Where(x => x.Tag is DateTime d && d < now).ToList()) _toasts.Children.Remove(old);
+        b.Tag = now.AddSeconds(seconds);
+        b.Tapped += (_, _) => _toasts.Children.Remove(b);
         _toasts.Children.Add(b);
         while (_toasts.Children.Count > 3) _toasts.Children.RemoveAt(0);
         var t = DispatcherQueue.CreateTimer();
-        t.Interval = TimeSpan.FromSeconds(error ? 6 : 3.5);
+        t.Interval = TimeSpan.FromSeconds(seconds);
         t.IsRepeating = false;
-        t.Tick += (_, _) => _toasts.Children.Remove(b);
+        _toastTimers.Add(t);
+        t.Tick += (s, _) => { s.Stop(); _toastTimers.Remove(s); _toasts.Children.Remove(b); };
         t.Start();
     }
 
@@ -1013,13 +1026,7 @@ public sealed class Shell : Grid
         ToolTipService.SetToolTip(x, "Zamknij");
         x.Click += (_, _) => _toasts.Children.Remove(b);
         row.Children.Add(x);
-        _toasts.Children.Add(b);
-        while (_toasts.Children.Count > 3) _toasts.Children.RemoveAt(0);
-        var t = DispatcherQueue.CreateTimer();
-        t.Interval = TimeSpan.FromSeconds(20);
-        t.IsRepeating = false;
-        t.Tick += (_, _) => _toasts.Children.Remove(b);
-        t.Start();
+        ToastAdd(b, 20);
     }
 
     /// <summary>Komunikat z przyciskiem (np. „Cofnij”) — dłużej na ekranie.</summary>
@@ -1032,13 +1039,7 @@ public sealed class Shell : Grid
             Child = U.H(10, U.T(msg, 13.5, U.Semi), btn),
         };
         btn.Click += (_, _) => { _toasts.Children.Remove(b); a(); };
-        _toasts.Children.Add(b);
-        while (_toasts.Children.Count > 3) _toasts.Children.RemoveAt(0);
-        var t = DispatcherQueue.CreateTimer();
-        t.Interval = TimeSpan.FromSeconds(7);
-        t.IsRepeating = false;
-        t.Tick += (_, _) => _toasts.Children.Remove(b);
-        t.Start();
+        ToastAdd(b, 7);
     }
 
     public void ShowUpdate(string version)

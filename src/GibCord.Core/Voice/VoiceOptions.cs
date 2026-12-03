@@ -19,7 +19,7 @@ public sealed class VoiceOptions
     public double Sens { get; set; } = -50;
     /// <summary>Stare ustawienie (do 6.7): redukcja szumów tak/nie. Czytane tylko, gdy nie ma <see cref="NoiseMode"/> (true → „AI”, false → „Wyłączona”);
     /// trzymane w zgodzie z trybem, żeby starsza wersja aplikacji po cofnięciu dalej coś tłumiła.</summary>
-    public bool NoiseSuppression { get; set; } = true;
+    public bool NoiseSuppression { get; set; } = false; // 6.9.2: domyślnie wyłączona (prośba właściciela)
     string? _noiseMode;
     /// <summary>
     /// 6.8: tłumienie szumów jak na stronie: "off" (Wyłączona) | "browser" (Zwykła — filtr WebRTC) | "ai" (RNNoise + bramka VAD) |
@@ -63,7 +63,7 @@ public sealed class VoiceOptions
     /// <summary>Nazwy trybów tłumienia szumów do okien i dziennika (jak na stronie).</summary>
     public static string NoiseName(string mode) => mode switch { "off" => "Wyłączona", "browser" => "Zwykła", "ai" => "AI", "max" => "AI Max", _ => mode };
 
-    public bool EchoCancellation { get; set; } = true;
+    public bool EchoCancellation { get; set; } = false; // 6.9.2: domyślnie wyłączone (prośba właściciela)
     public bool AutoGain { get; set; } = true;
     /// <summary>Klawisz „naciśnij, aby mówić” (kod wirtualnego klawisza Windows, 0 = nie ustawiono).</summary>
     public int PttKey { get; set; }

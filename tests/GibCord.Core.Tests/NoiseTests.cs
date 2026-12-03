@@ -26,8 +26,9 @@ public sealed class NoiseTests(ITestOutputHelper log)
     [Fact]
     public void TrybyIMigracjaStaregoUstawienia()
     {
-        // nowe ustawienia: domyślnie „AI”
-        Assert.Equal("ai", new VoiceOptions().NoiseChoice);
+        // nowe ustawienia: od 6.9.2 domyślnie bez tłumienia i bez usuwania echa (prośba właściciela)
+        Assert.Equal("off", new VoiceOptions().NoiseChoice);
+        Assert.False(new VoiceOptions().EchoCancellation);
         // ustawienia sprzed 6.8 (sam przełącznik „Redukcja szumów”): włączony → „AI”, wyłączony → „Wyłączona”
         var on = JsonSerializer.Deserialize<VoiceOptions>("{\"noiseSuppression\":true,\"echoCancellation\":true}", Json.Options)!;
         var off = JsonSerializer.Deserialize<VoiceOptions>("{\"noiseSuppression\":false}", Json.Options)!;
@@ -58,7 +59,7 @@ public sealed class NoiseTests(ITestOutputHelper log)
     [Fact]
     public void SzybkiPrzyciskWracaDoOstatniegoTrybuAi()
     {
-        var o = new VoiceOptions(); // „AI” z migracji
+        var o = new VoiceOptions { NoiseMode = "ai" }; // ktoś z włączonym „AI”
         Assert.Equal("browser", o.ToggleAiNoise());
         Assert.Equal("ai", o.ToggleAiNoise()); // domyślnie wraca „AI”
         o.NoiseMode = "max";                    // wybór w ustawieniach głosu

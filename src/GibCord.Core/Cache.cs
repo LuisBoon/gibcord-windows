@@ -177,6 +177,8 @@ public sealed class Prefs
     public int[]? Window { get; set; }   // x, y, szer., wys., zmaksymalizowane (0/1)
     /// <summary>Ustawienia głosu: urządzenia, czułość, „naciśnij, aby mówić”, głośność osób.</summary>
     public Voice.VoiceOptions Voice { get; set; } = new();
+    /// <summary>6.9.2: znacznik jednorazowej zmiany domyślnych ustawień dźwięku (692 = tłumienie AI i usuwanie echa wyłączone).</summary>
+    public int VoiceDefaults { get; set; }
     /// <summary>Transmisja ekranu: jakość (720p / 1080p / 1440p), płynność (30 / 60) i dźwięk z komputera.</summary>
     public string StreamQuality { get; set; } = "1080p";
     public int StreamFps { get; set; } = 60; // 6.6: domyślnie płynnie (nowy serwer ma zapas)
