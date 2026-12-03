@@ -84,13 +84,25 @@ static class StreamWatch
     {
         var sc = _screen;
         if (sc is null || !sc.Active) return;
-        if (now - pr.Since < 15_000 || now - _hintAt < 120_000) return; // bez pierwszych 15 s (łącze się rozpędza), najwyżej co 2 min
+        if (now - pr.Since < 15_000 || now - _hintAt < 60_000) return; // bez pierwszych 15 s (łącze się rozpędza), najwyżej co minutę
         var tr = StreamProbe.Trouble(pr.Window, sc.Fps, sc.TargetHeight);
         if (tr is null) return;
         _hintAt = now;
         pr.MarkHint(tr.Reason);
         var lower = sc.LowerOption;
         var cpu = tr.Reason == "cpu";
+        // 6.9.2: procesor nie nadąża (koder programowy) → od razu 720p, dalej w tych samych klatkach na sekundę. Zamiast cięcia u wszystkich
+        // oglądających obraz jest płynny, trochę mniej ostry. Niżej (30 kl/s) już tylko na kliknięcie — klatki wybiera nadający.
+        if (cpu && lower == "720p")
+        {
+            App.Log($"Czujnik transmisji: procesor nie nadąża ({tr.Fps} kl/s, {tr.H}p) — sam przełączam na 720p");
+            _dq?.TryEnqueue(() =>
+            {
+                var ok = sc.Lower();
+                App.Window?.CurrentShell?.Info(ok ? $"Komputer nie nadążał z transmisją — przełączyłem na 720p (dalej {sc.Fps} kl/s)" : "Nie udało się zmienić jakości transmisji", !ok);
+            });
+            return;
+        }
         var title = cpu ? "Obraz zwalnia: procesor nie nadąża" : "Obraz zwalnia: łącze nie nadąża";
         var sub = tr.Slow ? $"Oglądający widzą ok. {tr.Fps} kl/s zamiast {sc.Fps}." : $"Obraz u oglądających jest mniej ostry ({tr.H}p).";
         if (lower is null) sub += cpu ? " Zamknij programy, których teraz nie potrzebujesz." : " Sprawdź, czy nikt w domu nie pobiera dużych plików.";
