@@ -40,6 +40,19 @@ jobs:
           Write-Host "Paczka: $($msix.Name) ($([math]::Round($msix.Length / 1MB, 1)) MB)"
           msstore reconfigure --tenantId $env:MSSTORE_TENANT_ID --sellerId $env:MSSTORE_SELLER_ID --clientId $env:MSSTORE_CLIENT_ID --clientSecret $env:MSSTORE_CLIENT_SECRET
           if ($LASTEXITCODE -ne 0) { throw 'msstore: logowanie do Partner Center nie wyszło (sprawdź aplikację Entra i rolę Manager)' }
-          msstore publish src/GibCord.App -i $msix.DirectoryName -id $env:STORE_ID -v   # -i = folder z paczką (tylko ta jedna .msix)
-          if ($LASTEXITCODE -ne 0) { throw 'msstore: wysłanie wersji do Sklepu nie wyszło' }
-          Write-Host "Wysłano do Sklepu: $($msix.Name) → certyfikacja w Partner Center"
+          # .msixupload = zip z paczką .msix w środku
+          $nazwa = [IO.Path]::ChangeExtension($msix.Name, '.msixupload')
+          New-Item -ItemType Directory -Force sklep-wyslij | Out-Null
+          Compress-Archive -Path $msix.FullName -DestinationPath sklep-wyslij\paczka.zip -CompressionLevel NoCompression
+          Rename-Item sklep-wyslij\paczka.zip $nazwa
+          $dir = (Resolve-Path sklep-wyslij).Path
+          $log = Join-Path $env:RUNNER_TEMP 'msstore-publish.txt'
+          # Dziennik Actions jest PUBLICZNY, a msstore wypisuje adres wysyłania z podpisem (SAS) — całość idzie do pliku na maszynie, tu tylko wybrane linie.
+          msstore publish src/GibCord.App -i $dir -id $env:STORE_ID -v *> $log
+          $kod = $LASTEXITCODE
+          Get-Content $log | Where-Object { $_ -cmatch 'Submission Status|commit success|Deleting existing|Submission created|Successfully uploaded|these \d+ files|^Packages:|^GibCord-[\w.-]+$' -and $_ -notmatch '[=%?]|https?:' } | ForEach-Object { Write-Host $_ }
+          if ($kod -ne 0) { throw 'msstore: wysłanie wersji do Sklepu nie wyszło' }
+          # 3.12.2026: msstore bierze ten projekt za UWP i widzi TYLKO .msixupload/.appxupload — samą .msix pomijał („0 files”), a zgłoszenie szło ze starymi paczkami
+          if (Select-String -Path $log -Pattern 'these 0 files' -Quiet) { throw 'msstore nie znalazł paczki (0 files) — zgłoszenie poszło BEZ nowej wersji' }
+          if (-not (Select-String -Path $log -Pattern ('^\s*' + [regex]::Escape($nazwa) + '\s*$') -Quiet)) { throw "W zgłoszeniu nie ma $nazwa — sprawdź Partner Center" }
+          Write-Host "Wysłano do Sklepu: $nazwa → certyfikacja w Partner Center"
