@@ -418,7 +418,7 @@ public sealed class MainWindow : Window
     {
         name = Themes.Normalize(name);
         custom ??= Theme.Custom;
-        if (Theme.Name == name && (name != Themes.Custom || Theme.Custom == custom)) { RememberTheme(name, custom); return; }
+        if (!Themes.Differs(Theme.Name, Theme.Custom, name, custom)) { RememberTheme(name, custom); return; }
         Theme.Apply(name, custom);
         RememberTheme(name, custom);
         _root.RequestedTheme = Theme.El;
@@ -450,15 +450,9 @@ public sealed class MainWindow : Window
     void SyncThemeFromAccount()
     {
         if (Client.Store.Me.Id == 0 || Themes.FromSettings(Client.Store.Me.Settings, Theme.Custom) is not { } look) return;
-        if (Client.Info is null && Client.Store.Me.Settings.Str("theme") != Theme.Name) return; // jeszcze nie wiadomo, jaki to serwer — wrócimy po /api/info
-        if (!Client.ThemesReady)
-        {
-            // serwer sprzed 6.9.1: jak dotąd cztery motywy, jasny pomijany
-            if (look.Theme is "glass" or "midnight" or "forest" or "cherry") ApplyTheme(look.Theme);
-            return;
-        }
-        if (look.Theme.Length > 0) ApplyTheme(look.Theme, look.Custom);
-        if (Client.Store.Me.Settings.Str("appIcon") is not null) AppIcon.Set(this, look.Icon);
+        bool? ready = Client.Info is null ? null : Client.ThemesReady; // null: jeszcze nie wiadomo, jaki to serwer — wrócimy tu po /api/info
+        if (Themes.ToShow(look, ready) is { } id) ApplyTheme(id, look.Custom);
+        if (ready == true && Client.Store.Me.Settings.Str("appIcon") is not null) AppIcon.Set(this, look.Icon);
     }
 
     GlobalKeys? _keys;

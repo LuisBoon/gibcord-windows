@@ -402,11 +402,108 @@ public class Look691Tests
         foreach (var (bg, ac) in pairs) CheckReadable(Themes.Of("custom", new CustomTheme(ac, bg)), $"tło {bg} akcent {ac}");
     }
 
+    // ── themeX: w settings.theme zawsze wartość znana starym aplikacjom, nowy motyw obok (umowa 5C, zmiana 3.12) ──
+
+    static LookChoice Read(string json) => Themes.FromSettings(JsonDocument.Parse(json).RootElement)!.Value;
+
+    [Theory]
+    [InlineData("ocean", "glass", "{\"theme\":\"glass\",\"themeX\":{\"id\":\"ocean\",\"base\":\"glass\"}}")]             // nowy ciemny
+    [InlineData("lod", "light", "{\"theme\":\"light\",\"themeX\":{\"id\":\"lod\",\"base\":\"light\"}}")]                 // nowy jasny
+    [InlineData("brzoskwinia", "light", "{\"theme\":\"light\",\"themeX\":{\"id\":\"brzoskwinia\",\"base\":\"light\"}}")]
+    [InlineData("glass", "glass", "{\"theme\":\"glass\",\"themeX\":null}")]                                                  // powrót do starych
+    [InlineData("light", "light", "{\"theme\":\"light\",\"themeX\":null}")]
+    [InlineData("forest", "forest", "{\"theme\":\"forest\",\"themeX\":null}")]
+    public void ZapisIOdczytMotywu(string id, string theme, string json)
+    {
+        Assert.Equal(json, JsonSerializer.Serialize(Themes.ToSettings(id), Json.Options));
+        var c = Read(json);
+        Assert.Equal((id, theme, true), (c.Theme, c.Base, c.ThemeKnown));
+    }
+
+    [Theory]
+    [InlineData("#7cc7ff", "#10213a", "glass")] // własny ciemny
+    [InlineData("#0f766e", "#dfe7d8", "light")] // własny jasny
+    public void WlasnyMotywZapisujeBaze(string ac, string bg, string b)
+    {
+        var json = JsonSerializer.Serialize(Themes.ToSettings("custom", new CustomTheme(ac, bg)), Json.Options);
+        Assert.Equal($$$"""{"theme":"{{{b}}}","themeX":{"id":"custom","base":"{{{b}}}"},"customTheme":{"ac":"{{{ac}}}","bg":"{{{bg}}}"}}""", json);
+        var c = Read(json);
+        Assert.Equal(("custom", b, new CustomTheme(ac, bg)), (c.Theme, c.Base, c.Custom));
+        Assert.Equal(b == "light", Themes.Of(c.Theme, c.Custom).Light);
+    }
+
+    [Fact]
+    public void DoThemeNigdyNieTrafiaNoweId()
+    {
+        foreach (var id in Themes.All.Select(t => t.Id).Append("custom").Append("kosmos2027"))
+        {
+            var d = Themes.ToSettings(id);
+            Assert.True(d.ContainsKey("themeX")); // oba pola zawsze razem
+            Assert.Contains((string)d["theme"]!, new[] { "glass", "light", "midnight", "forest", "cherry" });
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"theme":"forest","themeX":{"id":"ocean","base":"glass"}}""", "forest", true)]          // stara aplikacja zmieniła motyw: base się nie zgadza i wygrywa theme
+    [InlineData("""{"theme":"light","themeX":{"id":"ocean","base":"glass"}}""", "light", true)]
+    [InlineData("""{"theme":"glass","themeX":{"id":"kosmos2027","base":"glass"}}""", "glass", false)]       // motyw z nowszej wersji
+    [InlineData("""{"theme":"light","themeX":{"id":"kosmos2027","base":"light"}}""", "light", false)]
+    [InlineData("""{"theme":"forest","themeX":{"id":"kosmos2027","base":"glass"}}""", "forest", true)]
+    [InlineData("""{"theme":"glass","themeX":"ocean"}""", "glass", true)]                                    // zepsute themeX
+    [InlineData("""{"theme":"glass","themeX":["ocean","glass"]}""", "glass", true)]
+    [InlineData("""{"theme":"glass","themeX":7}""", "glass", true)]
+    [InlineData("""{"theme":"glass","themeX":{}}""", "glass", true)]
+    [InlineData("""{"theme":"glass","themeX":{"id":"ocean"}}""", "glass", true)]
+    [InlineData("""{"theme":"glass","themeX":{"base":"glass"}}""", "glass", true)]
+    [InlineData("""{"theme":"glass","themeX":{"id":5,"base":"glass"}}""", "glass", true)]
+    [InlineData("""{"theme":"glass","themeX":{"id":"ocean","base":null}}""", "glass", true)]
+    [InlineData("""{"themeX":{"id":"ocean","base":"glass"}}""", "", true)]                                   // bez theme: zostaje to, co na komputerze
+    [InlineData("""{"theme":"glass","themeX":{"id":"custom","base":"glass"},"customTheme":{"ac":"czerwony"}}""", "custom", true)]
+    public void ThemeXTylkoGdyPoprawne(string json, string shown, bool known)
+    {
+        var c = Read(json);
+        Assert.Equal((shown, known), (c.Theme, c.ThemeKnown));
+    }
+
+    [Fact]
+    public void NieznanyMotywNiePrzebudowujeOknaWKolko()
+    {
+        // okno: to, co już widać; każda zmiana mojego profilu przychodzi z tymi samymi ustawieniami
+        (string Name, CustomTheme Custom) win = ("ocean", CustomTheme.Default);
+        var builds = 0;
+        void Event(string json, bool? ready = true)
+        {
+            var look = Themes.FromSettings(JsonDocument.Parse(json).RootElement, win.Custom)!.Value;
+            if (Themes.ToShow(look, ready) is not { } id || !Themes.Differs(win.Name, win.Custom, id, look.Custom)) return;
+            win = (id, look.Custom);
+            builds++;
+        }
+        for (var i = 0; i < 5; i++) Event("""{"theme":"glass","themeX":{"id":"kosmos2027","base":"glass"}}""");
+        Assert.Equal(("glass", 1), (win.Name, builds));
+        for (var i = 0; i < 5; i++) Event("""{"theme":"kosmos2027"}""");
+        Assert.Equal(1, builds);
+        const string custom = """{"theme":"light","themeX":{"id":"custom","base":"light"},"customTheme":{"ac":"#0F766E","bg":"#DFE7D8"}}""";
+        for (var i = 0; i < 5; i++) Event(custom); // wielkość liter w kolorach nie ma znaczenia
+        Assert.Equal(("custom", 2), (win.Name, builds));
+        Event(custom.Replace("#0F766E", "#0f766f")); // inne kolory = prawdziwa zmiana
+        Assert.Equal(3, builds);
+    }
+
+    [Theory]
+    [InlineData("""{"theme":"glass","themeX":{"id":"ocean","base":"glass"}}""", "ocean", "glass", null)]
+    [InlineData("""{"theme":"light","themeX":{"id":"lod","base":"light"}}""", "lod", null, null)]
+    [InlineData("""{"theme":"forest","themeX":null}""", "forest", "forest", "forest")]
+    [InlineData("""{"theme":"light"}""", "light", null, null)]
+    [InlineData("{}", null, null, null)]
+    public void MotywZaleznieOdWersjiSerwera(string json, string? ready, string? old, string? unknown)
+    {
+        var c = Read(json);
+        Assert.Equal((ready, old, unknown), (Themes.ToShow(c, true), Themes.ToShow(c, false), Themes.ToShow(c, null)));
+    }
+
     [Theory]
     [InlineData("kosmos2027", "glass", false)]
-    [InlineData("ocean", "ocean", true)]
     [InlineData("light", "light", true)]
-    [InlineData("custom", "custom", true)]
     public void NieznanyMotywTylkoLokalnieGlass(string onAccount, string shown, bool known)
     {
         var st = JsonDocument.Parse($$"""{"theme":"{{onAccount}}","customTheme":{"ac":"#FF0000","bg":"#001122"},"appIcon":"tajna"}""").RootElement;
@@ -422,7 +519,7 @@ public class Look691Tests
     {
         Assert.Null(Themes.FromSettings(default));
         Assert.Equal("", Themes.FromSettings(JsonDocument.Parse("{}").RootElement)!.Value.Theme); // zostaje to, co na komputerze
-        var c = Themes.FromSettings(JsonDocument.Parse("""{"theme":"custom","customTheme":{"ac":"czerwony"}}""").RootElement)!.Value;
+        var c = Themes.FromSettings(JsonDocument.Parse("""{"theme":"glass","themeX":{"id":"custom","base":"glass"},"customTheme":{"ac":"czerwony"}}""").RootElement)!.Value;
         Assert.Equal(CustomTheme.Default, c.Custom);
         Assert.Equal("zlota", Themes.FromSettings(JsonDocument.Parse("""{"appIcon":"zlota"}""").RootElement)!.Value.Icon);
     }
@@ -432,26 +529,31 @@ public class Look691Tests
     {
         // serwer podmienia całe settings i oddaje to, co dostał
         var (c, h) = Client(Info691, (_, b) => $$"""{"me":{"id":1,"username":"jan","settings":{{JsonDocument.Parse(b).RootElement.Prop("settings").GetRawText()}} } }""");
-        c.Store.Load(new StateResponse { Me = new User { Id = 1, Settings = JsonDocument.Parse("""{"theme":"kosmos2027","cosNowego":{"a":1}}""").RootElement } });
+        c.Store.Load(new StateResponse { Me = new User { Id = 1, Settings = JsonDocument.Parse("""{"theme":"glass","themeX":{"id":"kosmos2027","base":"glass"},"cosNowego":{"a":1}}""").RootElement } });
         await Task.WhenAll(c.PatchSettings(new() { ["appIcon"] = "zlota" }), c.PatchSettings(new() { ["entranceMute"] = true }));
         var last = JsonDocument.Parse(h.Calls[^1].Body).RootElement.Prop("settings");
         Assert.Equal(2, h.Calls.Count);
-        Assert.Equal("kosmos2027", last.Str("theme")); // zmiana ikony nie nadpisuje motywu z nowszej wersji
+        Assert.Equal(("glass", "kosmos2027"), (last.Str("theme"), last.Prop("themeX").Str("id"))); // zmiana ikony nie nadpisuje motywu z nowszej wersji
         Assert.Equal(1, last.Prop("cosNowego").Long("a"));
         Assert.Equal("zlota", last.Str("appIcon"));    // drugi zapis ma też pierwszy
         Assert.True(last.Bool("entranceMute"));
-        Assert.Equal("kosmos2027", c.Store.Me.Settings.Str("theme"));
+        Assert.Equal("kosmos2027", c.Store.Me.Settings.Prop("themeX").Str("id"));
+        // świadomy wybór starego motywu: jeden PATCH, theme i themeX = null
+        await c.PatchSettings(Themes.ToSettings("cherry"));
+        last = JsonDocument.Parse(h.Calls[^1].Body).RootElement.Prop("settings");
+        Assert.Equal(3, h.Calls.Count);
+        Assert.Equal(("cherry", JsonValueKind.Null, "zlota"), (last.Str("theme"), last.GetProperty("themeX").ValueKind, last.Str("appIcon")));
     }
 
     [Fact]
     public async Task BladZapisuUstawienNieBlokujeNastepnego()
     {
         var first = true;
-        var (c, h) = Client(Info691, (_, b) => { if (first) { first = false; throw new HttpRequestException("brak sieci"); } return """{"me":{"id":1,"settings":{"theme":"ocean"}}}"""; });
+        var (c, h) = Client(Info691, (_, b) => { if (first) { first = false; throw new HttpRequestException("brak sieci"); } return """{"me":{"id":1,"settings":{"theme":"forest"}}}"""; });
         c.Store.Load(new StateResponse { Me = new User { Id = 1 } });
-        await Assert.ThrowsAnyAsync<Exception>(() => c.PatchSettings(new() { ["theme"] = "lawa" }));
-        await c.PatchSettings(new() { ["theme"] = "ocean" });
-        Assert.Equal("ocean", c.Store.Me.Settings.Str("theme"));
+        await Assert.ThrowsAnyAsync<Exception>(() => c.PatchSettings(Themes.ToSettings("lawa")));
+        await c.PatchSettings(Themes.ToSettings("forest"));
+        Assert.Equal("forest", c.Store.Me.Settings.Str("theme"));
     }
 
     // ───────────── 6B profil na serwerze ─────────────

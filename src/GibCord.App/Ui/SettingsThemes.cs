@@ -14,9 +14,8 @@ public sealed partial class SettingsPage
     {
         try
         {
-            var patch = new Dictionary<string, object?> { ["theme"] = id };
-            if (id == Themes.Custom) { custom ??= Theme.Custom; patch["customTheme"] = new { ac = custom.Ac, bg = custom.Bg }; }
-            await _sh.C.PatchSettings(patch);
+            custom ??= Theme.Custom;
+            await _sh.C.PatchSettings(Themes.ToSettings(id, custom)); // theme i themeX razem (stare aplikacje widzą znany im motyw)
         }
         catch (Exception ex) { Err(ex); return; }
         _sh.W.ApplyTheme(id, custom);

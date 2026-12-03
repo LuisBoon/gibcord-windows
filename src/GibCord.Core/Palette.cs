@@ -123,8 +123,11 @@ public sealed record CustomTheme(string Ac, string Bg)
     }
 }
 
-/// <summary>Co wynika z ustawień konta: motyw do pokazania (nieznany → glass, bez ruszania konta), własne kolory i ikona aplikacji.</summary>
-public readonly record struct LookChoice(string Theme, CustomTheme Custom, string Icon, bool ThemeKnown);
+/// <summary>
+/// Co wynika z ustawień konta: motyw do pokazania (nieznany → zapasowy, bez ruszania konta), zapasowy motyw z settings.theme (widzą go starsze wersje),
+/// własne kolory i ikona aplikacji. Puste Theme = konto nie ma zapisanego motywu. ThemeKnown = false: na koncie jest coś z nowszej wersji.
+/// </summary>
+public readonly record struct LookChoice(string Theme, string Base, CustomTheme Custom, string Icon, bool ThemeKnown);
 
 public static class Themes
 {
@@ -153,15 +156,58 @@ public static class Themes
     public static string Normalize(string? id) => Known(id) ? id! : "glass";
     public static string NormalizeIcon(string? id) => Array.Exists(Icons, i => i.Id == id) ? id! : "domyslna";
 
-    /// <summary>Odczyt ustawień konta. Null, gdy konto nie ma zapisanego motywu (wtedy zostaje to, co jest na komputerze).</summary>
+    /// <summary>Pięć motywów znanych także starszym wersjom — tylko te trafiają do settings.theme.</summary>
+    public static bool IsOld(string? id) => id is "glass" or "light" or "midnight" or "forest" or "cherry";
+
+    /// <summary>
+    /// Odczyt ustawień konta (umowa 6.9 cz. 2, 5C): nowy motyw jest w settings.themeX = {id, base}, a w settings.theme zostaje zapasowy, znany starym
+    /// aplikacjom. themeX liczy się tylko, gdy id znamy i base == theme (zmiana motywu w starej aplikacji rozjeżdża base i wygrywa); inaczej theme.
+    /// Null, gdy ustawień nie ma wcale.
+    /// </summary>
     public static LookChoice? FromSettings(JsonElement settings, CustomTheme? local = null)
     {
         if (settings.ValueKind != JsonValueKind.Object) return null;
         var t = settings.Str("theme");
-        var icon = NormalizeIcon(settings.Str("appIcon"));
+        var x = settings.Prop("themeX");
+        string? xid = x.Str("id"), xbase = x.Str("base");
         var custom = CustomTheme.From(settings.Prop("customTheme")) ?? local ?? CustomTheme.Default;
-        return new(t is null ? "" : Normalize(t), custom, icon, t is null || Known(t));
+        var fallback = t is null ? "" : Normalize(t);
+        var match = t is not null && xid is not null && xbase == t;
+        return new(match && Known(xid) ? xid! : fallback, fallback, custom, NormalizeIcon(settings.Str("appIcon")), (t is null || Known(t)) && !(match && !Known(xid)));
     }
+
+    /// <summary>
+    /// Wybór motywu → pola settings, zawsze oba naraz: pięć starych motywów: theme = id, themeX = null; nowe i własny: theme = „glass” albo „light”
+    /// (jasny), themeX = {id, base}. Nowe id ani „custom” nigdy nie trafia do settings.theme — stare aplikacje Windows (do 6.8.2) przy nieznanej
+    /// wartości przebudowywały okno przy każdej zmianie profilu.
+    /// </summary>
+    public static Dictionary<string, object?> ToSettings(string id, CustomTheme? custom = null)
+    {
+        id = Normalize(id);
+        if (IsOld(id)) return new() { ["theme"] = id, ["themeX"] = null };
+        var c = custom ?? CustomTheme.Default;
+        var b = Of(id, c).Light ? "light" : "glass";
+        var d = new Dictionary<string, object?> { ["theme"] = b, ["themeX"] = new Dictionary<string, object?> { ["id"] = id, ["base"] = b } };
+        if (id == Custom) d["customTheme"] = new Dictionary<string, object?> { ["ac"] = c.Ac, ["bg"] = c.Bg };
+        return d;
+    }
+
+    /// <summary>
+    /// Który motyw pokazać na tym komputerze; null = zostaje obecny. <paramref name="ready"/>: czy serwer ma 6.9.1 (null = jeszcze nie wiadomo, przed /api/info).
+    /// Serwer sprzed 6.9.1: jak w starszych wersjach — cztery ciemne motywy z settings.theme, jasny pomijany.
+    /// </summary>
+    public static string? ToShow(LookChoice look, bool? ready)
+    {
+        static string? Dark4(string id) => id is "glass" or "midnight" or "forest" or "cherry" ? id : null;
+        return look.Theme.Length == 0 ? null : ready switch { true => look.Theme, false => Dark4(look.Base), _ => look.Theme == look.Base ? Dark4(look.Theme) : null };
+    }
+
+    /// <summary>
+    /// Czy <paramref name="want"/> naprawdę różni się od tego, co już widać. Porównujemy wynik, nie surowy napis z konta: motyw z nowszej wersji, którego
+    /// nie znamy, nie może przebudowywać okna przy każdej zmianie profilu.
+    /// </summary>
+    public static bool Differs(string current, CustomTheme currentCustom, string want, CustomTheme wantCustom) =>
+        Normalize(want) is var w && (current != w || w == Custom && currentCustom != wantCustom);
 
     static readonly Rgb[] SurfGlass = Hexes("#1b1531", "#241c3b", "#2b4254", "#43264f", "#4d3339"), SurfMidnight = Hexes("#000000", "#101015", "#1f1f24"),
         SurfForest = Hexes("#0f1a14", "#1a2b22", "#294a39", "#2f3a2c"), SurfCherry = Hexes("#1a0a14", "#2a0f1f", "#4c1530", "#331146");

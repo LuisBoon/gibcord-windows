@@ -63,11 +63,16 @@ public sealed class Live691Tests(LivePair p) : IClassFixture<LivePair>
         await b.Api.PatchMe(new Dictionary<string, object?> { ["nameStyle"] = null });
         await p.Until(() => a.Store.U(bid)!.NameStyle is null, "styl zdjęty");
         // ustawienia: motyw z nowszej wersji zostaje nietknięty przy zmianie ikony
-        await b.PatchSettings(new() { ["theme"] = "kosmos2027", ["customTheme"] = new { ac = "#7cc7ff", bg = "#10213a" } });
+        await b.PatchSettings(Themes.ToSettings("custom", new CustomTheme("#0f766e", "#dfe7d8")));
+        await p.Until(() => Themes.FromSettings(b.Store.Me.Settings) is { Theme: "custom", Base: "light" }, "własny jasny motyw z konta");
+        await b.PatchSettings(new() { ["theme"] = "glass", ["themeX"] = new { id = "kosmos2027", @base = "glass" } });
         await Task.WhenAll(b.PatchSettings(new() { ["appIcon"] = "zlota" }), b.PatchSettings(new() { ["entranceMute"] = true }));
         var (me, _) = await b.Api.GetMe();
-        Assert.Equal(("kosmos2027", "zlota", true), (me.Settings.Str("theme"), me.Settings.Str("appIcon"), me.Settings.Bool("entranceMute")));
+        Assert.Equal(("glass", "kosmos2027", "zlota", true), (me.Settings.Str("theme"), me.Settings.Prop("themeX").Str("id"), me.Settings.Str("appIcon"), me.Settings.Bool("entranceMute")));
         Assert.Equal("glass", Themes.FromSettings(me.Settings)!.Value.Theme);
+        await b.PatchSettings(Themes.ToSettings("forest"));
+        (me, _) = await b.Api.GetMe();
+        Assert.Equal(("forest", System.Text.Json.JsonValueKind.Null), (me.Settings.Str("theme"), me.Settings.Prop("themeX").ValueKind));
         await b.PatchSettings(new() { ["entranceMute"] = false });
     }
 
