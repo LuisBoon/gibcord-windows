@@ -116,7 +116,7 @@ static class ScreenPicker
             foreach (var f in new[] { 30, 60 })
             {
                 var on = f == fps; var ff = f;
-                var b = new Button { Content = U.T(f == 60 ? "60 kl/s (mocny komputer)" : "30 kl/s", 12.5, U.Bold, on ? Theme.OnAccent : Theme.Fg), Background = on ? Theme.Accent : U.W(.08), BorderThickness = U.Th(0), CornerRadius = new CornerRadius(10), Padding = U.Th(12, 4) };
+                var b = new Button { Content = U.T(f == 60 ? "60 kl/s (gry)" : "30 kl/s", 12.5, U.Bold, on ? Theme.OnAccent : Theme.Fg), Background = on ? Theme.Accent : U.W(.08), BorderThickness = U.Th(0), CornerRadius = new CornerRadius(10), Padding = U.Th(12, 4) };
                 b.Click += (_, _) => { fps = ff; DrawOptions(); };
                 fRow.Children.Add(b);
             }

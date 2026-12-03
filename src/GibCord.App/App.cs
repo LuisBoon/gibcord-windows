@@ -48,10 +48,9 @@ public sealed class App : Application, IXamlMetadataProvider
                 var vo = Prefs.Voice;
                 if (vo.NoiseMode is null or "ai") vo.NoiseMode = "off";
                 vo.EchoCancellation = false;
-                if (Prefs.StreamFps >= 60) Prefs.StreamFps = 30; // transmisje: z dotychczasowego domyślnego 60 kl/s na 30 (60 dalej do wyboru)
                 Prefs.VoiceDefaults = 692;
                 Prefs.Save();
-                Log("Ustawienia 6.9.2: tłumienie AI i usuwanie echa wyłączone, transmisja 30 kl/s (nowe domyślne)");
+                Log("Ustawienia 6.9.2: tłumienie AI i usuwanie echa wyłączone (nowe domyślne)");
             }
             GibCord.Core.GibCordApi.UserAgent = "GibCord-Windows/" + Updater.Version; // pełna wersja (np. 6.0.10) — panel admina: kto ma którą
             // 6.9.1: --motyw ID [--kolory #akcent,#tło] — zrzuty CI w dowolnym motywie, bez zapisu w ustawieniach

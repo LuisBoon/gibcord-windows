@@ -796,8 +796,9 @@ public sealed class VoiceEngine : IAsyncDisposable
         var src = new VideoSource(width, height, isScreencast: true);
         var track = LocalVideoTrack.Create("screen", src);
         // 6.6 (nowy serwer): przepływność jak w płatnych komunikatorach.
-        // 6.9.2: BEZ simulcastu — aplikacja koduje obraz procesorem (OpenH264), a dwie warstwy naraz (np. 1080p + 720p w 60 kl/s) zatykały
-        // komputer nadającego („tnie cały komp”), przez co obraz tnął się też u wszystkich oglądających. Jedna warstwa = połowa pracy.
+        // 6.9.2: BEZ simulcastu — biblioteka LiveKit dla .NET (0.1.8) koduje obraz tylko procesorem (OpenH264, bez NVENC/AMF/Media Foundation),
+        // a dwie warstwy naraz (np. 1080p + 720p w 60 kl/s) zatykały komputer nadającego („tnie cały komp”), przez co obraz tnął się też u oglądających.
+        // Jedna warstwa = połowa pracy. Warstwy wrócą razem z kodowaniem kartą graficzną.
         var br = (uint)(width * height >= 2560 * 1440 ? (fps > 30 ? 12_000_000 : 9_000_000) : width * height >= 1920 * 1080 ? (fps > 30 ? 8_000_000 : 6_000_000) : (fps > 30 ? 4_500_000 : 3_000_000));
         var pub = await lp.PublishTrackAsync(track, new TrackPublishOptions
         {
