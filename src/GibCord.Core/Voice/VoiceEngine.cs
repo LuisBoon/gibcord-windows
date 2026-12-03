@@ -795,11 +795,13 @@ public sealed class VoiceEngine : IAsyncDisposable
         await StopScreenShare().ConfigureAwait(false);
         var src = new VideoSource(width, height, isScreencast: true);
         var track = LocalVideoTrack.Create("screen", src);
-        // 6.6 (nowy serwer): przepływność jak w płatnych komunikatorach; słabsi widzowie dostają niższą warstwę (simulcast) zamiast cięcia u wszystkich
+        // 6.6 (nowy serwer): przepływność jak w płatnych komunikatorach.
+        // 6.9.2: BEZ simulcastu — aplikacja koduje obraz procesorem (OpenH264), a dwie warstwy naraz (np. 1080p + 720p w 60 kl/s) zatykały
+        // komputer nadającego („tnie cały komp”), przez co obraz tnął się też u wszystkich oglądających. Jedna warstwa = połowa pracy.
         var br = (uint)(width * height >= 2560 * 1440 ? (fps > 30 ? 12_000_000 : 9_000_000) : width * height >= 1920 * 1080 ? (fps > 30 ? 8_000_000 : 6_000_000) : (fps > 30 ? 4_500_000 : 3_000_000));
         var pub = await lp.PublishTrackAsync(track, new TrackPublishOptions
         {
-            Source = TrackSource.SourceScreenshare, Simulcast = true, VideoCodec = VideoCodec.H264,
+            Source = TrackSource.SourceScreenshare, Simulcast = false, VideoCodec = VideoCodec.H264,
             VideoEncoding = new VideoEncodingOptions { MaxBitrate = br, MaxFramerate = (uint)fps },
         }).ConfigureAwait(false);
         _screenSrc = src; _screenTrack = track; _screenSid = pub.Sid;
