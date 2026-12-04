@@ -74,6 +74,8 @@ sealed unsafe class GpuDevice : IDisposable
     public IMFDXGIDeviceManager* Manager;
     public LUID Luid;
     public string Adapter { get; private set; } = "";
+    /// <summary>6.10.2: wersja sterownika karty (np. „31.0.15.3623”) — do raportu transmisji i raportu awarii.</summary>
+    public string? Driver { get; private set; }
     public uint VendorId { get; private set; }
     public bool Warp { get; private set; }
     /// <summary>To samo urządzenie dla Windows.Graphics.Capture (pula klatek).</summary>
@@ -122,6 +124,7 @@ sealed unsafe class GpuDevice : IDisposable
             IDXGIAdapter* ad = null;
             dxgi->GetAdapter(&ad);
             var desc = ad->GetDesc();
+            Driver = CrashWatch.DriverOf(ad);
             ad->Release();
             Luid = desc.AdapterLuid; VendorId = desc.VendorId;
             Adapter = new string(desc.Description.AsSpan()).TrimEnd('\0').Trim();

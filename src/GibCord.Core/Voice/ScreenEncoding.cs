@@ -219,16 +219,19 @@ public static class ScreenEncoderChoice
     /// <summary>Powody drogi procesorem (pole „koderPowod” w raporcie transmisji).</summary>
     public const string ReasonSetting = "ustawienie", ReasonFailures = "karta-zawiodla",
         ReasonNoEncoder = "brak-kodera", ReasonInitFailed = "blad-startu", ReasonCrashed = "awaria", ReasonAuto = "auto",
-        ReasonLongHeader = "naglowek-za-dlugi", ReasonNotSending = "nie-wysyla";
+        ReasonLongHeader = "naglowek-za-dlugi", ReasonNotSending = "nie-wysyla",
+        ReasonRemote = "wylaczone-zdalnie"; // 6.10.2: administrator wyłączył kodowanie kartą w panelu (wyłącznik gpuEncode)
 
     /// <summary>
-    /// Przed transmisją: „Zawsze procesor” → procesor; karta zawiodła już <see cref="MaxFailures"/> razy (na tym komputerze w tej wersji) → procesor;
+    /// Przed transmisją: „Zawsze procesor” → procesor; administrator wyłączył kodowanie kartą (6.10.2, wyłącznik z panelu) → procesor;
+    /// karta zawiodła już <see cref="MaxFailures"/> razy (na tym komputerze w tej wersji) → procesor;
     /// inaczej próbujemy karty — także w rozmowie szyfrowanej (gotowe H.264 po <see cref="H264AnnexB.Prepare(ReadOnlySpan{byte}, H264Params, out bool)"/>
     /// odszyfrowuje się u widzów). Brak kodera sprzętowego albo błąd startu rozstrzyga dopiero próba (wtedy też procesor).
     /// </summary>
-    public static ScreenEncoderDecision Decide(string? pref, int gpuFailures)
+    public static ScreenEncoderDecision Decide(string? pref, int gpuFailures, bool remoteOff = false)
     {
         if (pref == Cpu) return new(false, ReasonSetting);
+        if (remoteOff) return new(false, ReasonRemote);
         if (gpuFailures >= MaxFailures) return new(false, ReasonFailures);
         return new(true, ReasonAuto);
     }

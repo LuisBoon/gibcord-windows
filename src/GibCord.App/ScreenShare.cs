@@ -48,7 +48,7 @@ static class Direct3D
 /// 6.10: czym koduje transmisja — „karta” (gotowe H.264 z Media Foundation) albo „procesor” (OpenH264 w LiveKit), z powodem drogi procesorem
 /// i znacznikiem, że karta zawiodła w trakcie (<see cref="Fallback"/>). Do raportu transmisji (StreamWatch), panelu rozmowy i ustawień.
 /// </summary>
-public sealed record StreamEncoderInfo(string Path, string? Impl, bool? Hw, string? Vendor, string? Reason, string? Adapter, bool Fallback = false, bool Encrypted = false)
+public sealed record StreamEncoderInfo(string Path, string? Impl, bool? Hw, string? Vendor, string? Reason, string? Adapter, bool Fallback = false, bool Encrypted = false, string? Driver = null)
 {
     public bool Gpu => Path == "karta";
     public string Label => Gpu
@@ -63,6 +63,7 @@ public sealed record StreamEncoderInfo(string Path, string? Impl, bool? Hw, stri
         ScreenEncoderChoice.ReasonFailures => "karta dwa razy zawiodła na tym komputerze",
         ScreenEncoderChoice.ReasonNoEncoder => "karta bez sprzętowego kodera H.264",
         ScreenEncoderChoice.ReasonInitFailed => "karta nie ruszyła",
+        ScreenEncoderChoice.ReasonRemote => "administrator chwilowo wyłączył kodowanie kartą", // 6.10.2: wyłącznik z panelu
         var r when r.StartsWith(ScreenEncoderChoice.ReasonLongHeader) => "nagłówek ramki za długi do szyfrowania",
         _ => "karta przestała kodować w trakcie",
     };
@@ -162,8 +163,12 @@ public sealed class ScreenShare : IDisposable
             fps = Math.Clamp(fps, 5, 60);
             _frameMs = 1000 / fps;
             // 6.10: najpierw karta graficzna (gotowe H.264, także w rozmowach szyfrowanych); gdy nie wolno albo się nie da — dzisiejsza droga procesorem
-            var choice = ScreenEncoderChoice.Decide(App.Prefs.StreamEncoder, GpuFailures);
+            // 6.10.2: wyłącznik z panelu — /api/info starsze niż 15 s odświeżamy przed decyzją (czekamy najwyżej 1,5 s; trwającej transmisji nie ruszamy)
+            if (ScreenEncoderChoice.Normalize(App.Prefs.StreamEncoder) == ScreenEncoderChoice.Auto) await _c.FreshInfo(15_000, 1500);
+            var choice = ScreenEncoderChoice.Decide(App.Prefs.StreamEncoder, GpuFailures, _c.RemoteOff(GibCordClient.SwitchGpuEncode));
             if (choice.Reason == ScreenEncoderChoice.ReasonFailures) App.Log($"Transmisja: karta zawiodła {GpuFailures} razy na tym komputerze w wersji {Updater.Version} — koduje procesor");
+            if (choice.Reason == ScreenEncoderChoice.ReasonRemote) App.Log("Transmisja: administrator chwilowo wyłączył kodowanie kartą (wyłącznik gpuEncode) — koduje procesor");
+            if (choice.Gpu) CrashWatch.Stream(null, true, "karta (start)"); // 6.10.2: awaria przy tworzeniu kodera karty też trafi do raportu
             var why = choice.Gpu ? await StartGpu(w, h, fps, withAudio) : choice.Reason;
             if (_sink is null)
             {
@@ -172,6 +177,7 @@ public sealed class ScreenShare : IDisposable
                 Encoder = new StreamEncoderInfo("procesor", null, null, null, why, null, Encrypted: _c.Voice.Encrypted);
                 App.Log($"Transmisja: koder — procesor ({why})");
             }
+            CrashWatch.Stream(Encoder, true);
             if (withAudio && _c.Voice.ScreenAudio)
             {
                 _audio = new ScreenAudio(_c);
@@ -239,7 +245,7 @@ public sealed class ScreenShare : IDisposable
         enc.Output += OnEncoded;
         _genc = enc; _sink = sink;
         _fbAt = 0; _glast = 0; _healthAt = Environment.TickCount64; _reinitNow = false; _bitrateWarned = false; _healthRepublishes = 0; _lastRepublished = 0;
-        Encoder = new StreamEncoderInfo("karta", "MF: " + enc.Name, enc.Hardware, enc.Vendor, null, dev.Adapter, Encrypted: _c.Voice.Encrypted);
+        Encoder = new StreamEncoderInfo("karta", "MF: " + enc.Name, enc.Hardware, enc.Vendor, null, dev.Adapter, Encrypted: _c.Voice.Encrypted, Driver: dev.Driver);
         App.Log($"Transmisja: koder — karta graficzna „{enc.Name}” ({(enc.Vendor is { Length: > 0 } v ? v : "producent nieznany")}, {(enc.Async ? "asynchroniczny" : "synchroniczny")}, " +
             $"{(enc.D3DInput ? "tekstury" : "przez pamięć")}, {enc.Conversion}) na „{dev.Adapter}”{(dev.Warp ? " (WARP)" : "")}, {w}×{h} {fps} kl/s, start {rate.Bitrate / 1000} kb/s");
         return null;
@@ -489,6 +495,7 @@ public sealed class ScreenShare : IDisposable
             _session.StartCapture();
             _c.Voice.ScreenHeight = th;
             App.Log($"Transmisja: dalej procesorem ({why}), {tw}×{th} {Fps} kl/s");
+            CrashWatch.Stream(Encoder, true);
             if (before is not null) { try { EncoderFellBack?.Invoke(before, Encoder); } catch { } }
             if (failure && !Options.Demo) App.Window?.CurrentShell?.Info($"Karta graficzna przestała kodować transmisję — dalej idzie przez procesor ({_quality}, {Fps} kl/s).", false);
         }
@@ -641,6 +648,7 @@ public sealed class ScreenShare : IDisposable
         try { (_dev as IDisposable)?.Dispose(); } catch { }
         _dev = null;
         if (!was) return;
+        CrashWatch.Stream(Encoder, false);
         _ = _c.Voice.StopScreenShare();
         _c.SetStreaming(false);
         if (!silent) Stopped?.Invoke();

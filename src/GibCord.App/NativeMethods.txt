@@ -79,3 +79,7 @@ eAVEncCommonRateControlMode
 MFVideoInterlaceMode
 MFVideoTransferMatrix
 MFNominalRange
+// 6.10.2: karty graficzne i wersje sterowników do raportu awarii (CrashWatch.cs)
+CreateDXGIFactory1
+IDXGIFactory1
+IDXGIAdapter1

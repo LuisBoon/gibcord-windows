@@ -30,10 +30,42 @@ static class MediaViews
     /// </summary>
     public static FrameworkElement Video(Uri url, Attachment a, Uri? poster = null, Uri? original = null)
     {
-        var view = new VideoView(url, a, poster);
+        FrameworkElement view = LegacyWanted ? Legacy(url, a, poster) : new VideoView(url, a, poster);
         if (original is null || a.Original is null) return view;
         var link = new HyperlinkButton { Content = U.T($"Pobierz oryginał ({a.Original.Name}, {Format.Size(a.Original.Size ?? 0)})", 12, U.Semi, Theme.Mu), Padding = U.Th(0), NavigateUri = original };
         return U.V(2, view, link);
+    }
+
+    /// <summary>
+    /// 6.10.2: administrator wyłączył nowy odtwarzacz (wyłącznik „videoPlayer” w panelu; serwer wprost podaje false) — filmy w czacie
+    /// w dawnym odtwarzaczu Windows. Działa od następnego narysowania wiadomości, a film już widoczny przechodzi do dawnego przy włączaniu.
+    /// </summary>
+    internal static bool LegacyWanted => App.Window?.Client is { } c && c.RemoteOff(GibCordClient.SwitchVideoPlayer);
+
+    /// <summary>
+    /// Dawny odtwarzacz (sprzed 6.10, „wariant sprzed A”): MediaPlayerElement z przyciskami Windows, klatka podglądu z serwera.
+    /// <paramref name="autoPlay"/>: film przełączony z nowego odtwarzacza w chwili włączania — gra od razu.
+    /// </summary>
+    internal static FrameworkElement Legacy(Uri url, Attachment a, Uri? poster, bool autoPlay = false)
+    {
+        if (DemoFiles?.Invoke(a) is { } demo) { url = new Uri(demo.Video); poster = null; } // tryb pokazowy: film z dysku
+        double w = a.Width is > 0 ? a.Width.Value : 480, h = a.Height is > 0 ? a.Height.Value : 270;
+        var k = Math.Min(1, Math.Min(440 / w, 320 / h));
+        var player = new MediaPlayerElement
+        {
+            AreTransportControlsEnabled = true, AutoPlay = autoPlay, Width = Math.Max(200, w * k), Height = Math.Max(120, h * k),
+            Source = MediaSource.CreateFromUri(url), Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
+        };
+        player.TransportControls.IsCompact = true;
+        player.Unloaded += (_, _) => { try { player.MediaPlayer?.Pause(); } catch { } }; // przewinięcie / inny kanał — film nie gra dalej w tle
+        player.TransportControls.IsZoomButtonVisible = false;
+        if (poster is not null) try { player.PosterSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(poster); } catch { } // 6.6: klatka podglądu z serwera
+        if (autoPlay && player.MediaPlayer is { } mp) PlayOnly(mp); // jeden film / dźwięk naraz
+        var box = new Grid();
+        box.Children.Add(player);
+        if (a.Processing) box.Children.Add(new Border { Background = U.B("#b3000000"), CornerRadius = new CornerRadius(8), Padding = U.Th(9, 4), Margin = U.Th(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Child = U.T("Przygotowuję film do odtwarzania…", 12, U.Semi, U.B("#ffffff")) });
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(player, "Film " + a.Name);
+        return new Border { CornerRadius = new CornerRadius(10), Child = box, HorizontalAlignment = HorizontalAlignment.Left, Margin = U.Th(0, 3, 0, 2), Background = U.B("#cc08040f") };
     }
 
     // ── tryb pokazowy (zrzuty w CI): filmy z dysku zamiast z serwera i włączanie odtwarzania bez klikania ──

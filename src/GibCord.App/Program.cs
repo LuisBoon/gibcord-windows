@@ -34,6 +34,7 @@ public static class Program
 
             WinRT.ComWrappersSupport.InitializeComWrappers();
             if (!Options.Demo && RedirectToRunningInstance()) return 0;
+            CrashWatch.Begin(); // 6.10.2: znacznik uruchomienia (awaria natywna → raport przy następnym starcie)
             App.Log("Application.Start");
             Application.Start(p =>
             {
@@ -46,6 +47,7 @@ public static class Program
                 catch (Exception ex) { App.Log("Błąd przy tworzeniu App: " + ex); throw; }
             });
             App.Log("Koniec");
+            CrashWatch.Clean();
         }
         catch (Exception ex) { App.Log("Błąd w Main: " + ex); return 1; }
         return 0;

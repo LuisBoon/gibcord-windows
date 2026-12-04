@@ -204,6 +204,63 @@ jobs:
           $log = Join-Path $env:LOCALAPPDATA 'GibCord6-dane\dziennik.txt'
           if (Test-Path $log) { Copy-Item $log zrzuty\dziennik-610.txt -Force; Get-Content $log -Encoding utf8 -Tail 300 | Where-Object { $_ -match 'Start --demo|Film|Błąd|Nieobsłużony' } | Select-Object -Last 60 }
 
+      # 6.10.2: zdalne wyłączniki z panelu (tryb pokazowy: --wylaczone) — ustawienia z komunikatem „administrator chwilowo wyłączył
+      # kodowanie kartą” i film w czacie w dawnym odtwarzaczu Windows (wyłączony nowy odtwarzacz).
+      - name: Zrzuty ekranu 6.10.2 (wyłączniki)
+        timeout-minutes: 6
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force zrzuty | Out-Null
+          $film = (Resolve-Path tools\film).Path
+          function Zrzut($nazwa, $argi) {
+            $out = Join-Path $pwd "zrzuty\$nazwa.png"
+            $p = Start-Process -FilePath publish\GibCord.exe -ArgumentList (@('--demo','--film-dir',"`"$film`"","--motyw","glass") + $argi + @('--screenshot', "`"$out`"")) -PassThru
+            if (-not $p.WaitForExit(45000)) { $p.Kill(); Write-Host "::warning::Zrzut ${nazwa} - przekroczony czas" }
+            if (Test-Path $out) { Write-Host "OK $nazwa" } else { Write-Host "::warning::Brak zrzutu ${nazwa} (kod $($p.ExitCode))" }
+          }
+          Zrzut '6102-ustawienia-glos-wylaczona-karta' @('--view','setglos','--wylaczone','gpuEncode')
+          Zrzut '6102-ustawienia-glos-zwykle' @('--view','setglos')
+          Zrzut '6102-film-dawny-odtwarzacz' @('--view','filmpoziom','--wylaczone','videoPlayer')
+          Zrzut '6102-film-nowy-odtwarzacz' @('--view','filmpoziom')
+          $log = Join-Path $env:LOCALAPPDATA 'GibCord6-dane\dziennik.txt'
+          if (Test-Path $log) { Get-Content $log -Encoding utf8 -Tail 200 | Where-Object { $_ -match 'Start --demo|Film|Błąd|Nieobsłużony' } | Select-Object -Last 20 }
+
+      # 6.10.2: awarie, których .NET nie widzi. Proces pada (zapis pod zły adres w ntdll.dll wołanej z .NET, wątek bez .NET skacze pod zły adres,
+      # Environment.FailFast), a następne uruchomienie czyta Dziennik zdarzeń Windows (Application Error 1000, .NET Runtime 1026) i składa
+      # raport „awaria” z podpisem (tu tylko do dziennika aplikacji — tryb pokazowy nic nie wysyła).
+      - name: Raport awarii z Dziennika zdarzeń (próba)
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:LOCALAPPDATA 'GibCord6-dane\dziennik.txt'
+          $zle = @()
+          $przypadki = @(
+            @{ n = 'natywna'; oczekuj = 'c0000005|AccessViolation' },
+            @{ n = 'watek'; oczekuj = 'c0000005' },
+            @{ n = 'dotnet'; oczekuj = 'FailFast' }
+          )
+          foreach ($t in $przypadki) {
+            $od = Get-Date
+            $p = Start-Process -FilePath publish\GibCord.exe -ArgumentList '--demo','--view','chat','--awaria-test',$t.n -PassThru
+            $null = $p.Handle
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); $zle += "$($t.n): proces nie padł"; continue }
+            Write-Host ("== {0}: kod wyjścia 0x{1:X8}" -f $t.n, $p.ExitCode)
+            Start-Sleep 8
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1026; StartTime = $od } -MaxEvents 4 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "-- $($_.TimeCreated) $($_.ProviderName) $($_.Id)"; Write-Host ($_.Message -split "`n" | Select-Object -First 12 | Out-String) }
+            $p2 = Start-Process -FilePath publish\GibCord.exe -ArgumentList '--demo','--view','chat','--awaria-test','sprawdz' -PassThru
+            $null = $p2.Handle
+            if (-not $p2.WaitForExit(60000)) { $p2.Kill() }
+            $raport = Get-Content $log -Encoding utf8 | Where-Object { $_ -match 'Raport awarii \(próba' } | Select-Object -Last 1
+            Write-Host "raport: $raport"
+            if (-not ($raport -and $raport -match $t.oczekuj -and $raport -match '"transmisja":true' -or ($t.n -eq 'dotnet' -and $raport -match $t.oczekuj))) { $zle += "$($t.n): brak raportu z „$($t.oczekuj)”" }
+            Add-Content -Path $log -Value "---- koniec próby $($t.n) ----" -Encoding utf8
+          }
+          Write-Host '--- dziennik (awarie) ---'
+          Get-Content $log -Encoding utf8 | Where-Object { $_ -match 'Awaria|Poprzednie uruchomienie|Raport awarii|Dziennik zdarzeń|Karty graficzne|Start --demo|koniec próby' } | Select-Object -Last 40
+          if ($zle.Count -gt 0) { throw "Raport awarii: $($zle -join '; ')" }
+
       # 6.9.2: próba wycieku — pięć przebudów widoku (jak przy przeklikiwaniu motywów) nie może dokładać obsług zdarzeń.
       # Wyciek = kalambury i tablica „po kilka razy”, spadek płynności. Bez continue-on-error: wyciek zatrzymuje wydanie.
       - name: Próba wycieku (przebudowa widoku)

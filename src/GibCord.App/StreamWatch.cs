@@ -50,6 +50,7 @@ static class StreamWatch
             var c = _c; if (c is null) return;
             if (Interlocked.Exchange(ref _flushAs, null) is { } was && Probes.Remove("send", out var old)) Report(c, old.Flush(true, () => Extra(was)));
             var v = c.Voice;
+            CrashWatch.Watch(v.State == VoiceState.Connected, v.State == VoiceState.Connected ? v.Watching.Count : 0); // 6.10.2: do raportu awarii
             var live = new HashSet<string>();
             if (v.State == VoiceState.Connected)
             {
@@ -103,6 +104,7 @@ static class StreamWatch
         else if (e.Fallback) { d["zapas"] = true; d["kartaImpl"] = e.Impl; }
         if (e.Vendor is { Length: > 0 }) d["karta"] = e.Vendor;
         if (e.Adapter is { Length: > 0 }) d["kartaNazwa"] = e.Adapter.Length > 80 ? e.Adapter[..80] : e.Adapter;
+        if (e.Driver is { Length: > 0 }) d["sterownik"] = e.Driver; // 6.10.2
         if (ScreenShare.GpuFailures is > 0 and var n) d["kartaAwarie"] = n;
         if (sc?.Republishes is > 0 and var rp) d["odnowieniaNadawcy"] = rp; // 6.10.1: ścieżka obrazu publikowana od nowa, bo LiveKit jej nie wysyłał
         return d;

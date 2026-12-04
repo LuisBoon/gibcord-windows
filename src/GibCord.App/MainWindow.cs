@@ -292,6 +292,8 @@ public sealed class MainWindow : Window
         {
             Client = Demo.CreateClient(UiRun);
             Client.Voice.Options = App.Prefs.Voice;
+            // 6.10.2 CI (--wylaczone gpuEncode,videoPlayer): funkcje „wyłączone przez administratora” bez serwera — zrzuty ustawień i starego odtwarzacza
+            if (Options.Arg("--wylaczone") is { } off) foreach (var n in off.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) Client.DemoOff.Add(n);
             if (Options.View == "overlay") _overlay = new GameOverlay(Client, Dq, () => true); // obraz nakładki zapisuje się obok zrzutu
             if (Options.View is "accounts" or "loginacc")
                 Accounts.Demo = [(new AccountInfo { Id = 7, Username = "bonkus", Name = "bonkus", Color = "#ffd27a" }, 3), (new AccountInfo { Id = 8, Username = "gibek_test", Name = "Gibek (test)", Color = "#9fe3d5" }, 0)];
@@ -301,6 +303,7 @@ public sealed class MainWindow : Window
             Activate();
             if (Program.Args.Contains("--clip-test")) { _ = ClipTest(); return; } // 6.2: CI — nagranie ekranu i zapis klipu
             if (Program.Args.Contains("--transmisja-test")) { _ = StreamTest(); return; } // 6.10: CI — transmisja przez lokalny LiveKit
+            if (Options.Arg("--awaria-test") is { } crashTest) { _ = CrashWatch.DemoTest(crashTest); return; } // 6.10.2: CI — awaria i raport z Dziennika zdarzeń
             if (Options.View == "clipedit" && Options.Arg("--clip-file") is { } cf && CurrentShell is { } csh) Ui.ClipEditor.Show(csh, Path.GetFullPath(cf));
             if (Options.Screenshot is { } path) _ = Screenshot(path);
             // CI (--pomiar): koszt GibCorda w grze (okno obok) i pod grą na pełnym ekranie — poziom oszczędzania na sztywno
@@ -395,6 +398,7 @@ public sealed class MainWindow : Window
             foreach (var o in Accounts.Others(me)) Accounts.Background.Start(o.Id, new Uri(Options.Server));
             _shell?.RefreshAccounts();
             Inbox.Load(me);
+            CrashWatch.CheckPrevious(); // 6.10.2: awaria natywna poprzedniego uruchomienia (Dziennik zdarzeń Windows) — przed SendSaved (ta sama awaria .NET raz)
             ErrorReport.SendSaved(); // raport z poprzedniego uruchomienia (awaria albo zabite zawieszone okno)
         };
         // 6.7: po wczytaniu stanu — powitanie po anulowaniu usuwania konta, okno regulaminu dla kont sprzed 6.7
@@ -453,6 +457,7 @@ public sealed class MainWindow : Window
         Client.FriendRequest += u => { if (App.Prefs.Notifications) Toasts.Show("Zaproszenie do znajomych", $"{u.Name} chce dodać Cię do znajomych", 0, "fr" + u.Id); };
         Client.Store.Changed += c => { if (c.Kind is ChangeKind.All or ChangeKind.Me) Dq.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, SyncThemeFromAccount); };
         Client.SeasonChanged += SyncThemeFromAccount; // 6.9.1: przyszło /api/info — wiadomo, czy serwer zna nowe motywy
+        Client.FeaturesChanged += () => App.Log("Wyłączniki z serwera: " + (Client.Info?.OffList is { Length: > 0 } off ? "wyłączone " + off : "wszystko włączone")); // 6.10.2
         Client.Store.Changed += c => { if (c.Kind is ChangeKind.All or ChangeKind.Reads or ChangeKind.Dms or ChangeKind.MessageAdded or ChangeKind.Notify or ChangeKind.Servers) UpdateUnread(); };
 
         Toasts.Reply = (key, text) => Dq.TryEnqueue(async () =>
@@ -876,6 +881,7 @@ public sealed class MainWindow : Window
     {
         _quitting = true;
         Watchdog.Stop(); // zamykanie trwa chwilę — to nie zawieszenie
+        CrashWatch.Clean(); // 6.10.2: zwykłe zamknięcie — przy następnym starcie bez szukania awarii
         SaveBounds();
         Tray.Dispose();
         Toasts.Unregister();

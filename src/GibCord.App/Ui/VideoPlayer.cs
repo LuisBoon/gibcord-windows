@@ -28,6 +28,10 @@ sealed class VideoView : UserControl
 {
     readonly Attachment _a;
     readonly Uri _src;
+    /// <summary>Adres z serwera i klatka podglądu — dla dawnego odtwarzacza, gdy administrator wyłączy nowy (6.10.2).</summary>
+    readonly Uri _url;
+    readonly Uri? _posterUri;
+    bool _legacy;
     readonly DispatcherQueue _dq;
     readonly MediaPlayer _mp;
     readonly MediaPlayerElement _el;
@@ -71,6 +75,7 @@ sealed class VideoView : UserControl
     public VideoView(Uri url, Attachment a, Uri? poster)
     {
         _a = a;
+        _url = url; _posterUri = poster;
         _dq = DispatcherQueue.GetForCurrentThread();
         double w0 = a.Width is > 0 ? a.Width.Value : 480, h0 = a.Height is > 0 ? a.Height.Value : 270;
         var k = Math.Min(1, Math.Min(440 / w0, 320 / h0));
@@ -263,6 +268,8 @@ sealed class VideoView : UserControl
 
     void Play()
     {
+        // 6.10.2: administrator wyłączył nowy odtwarzacz (wyłącznik z panelu) już po narysowaniu tej wiadomości — ten film gra w dawnym
+        if (!_isFull && MediaViews.LegacyWanted) { ToLegacy(); return; }
         // po błędzie (np. film jeszcze w przerabianiu na serwerze) ▶ próbuje wczytać go od nowa
         if (_failed)
         {
@@ -277,6 +284,17 @@ sealed class VideoView : UserControl
         catch (Exception ex) { App.Log("Film: " + ex.Message); }
         StartTick();
         Sync();
+    }
+
+    /// <summary>6.10.2: zamiana na dawny odtwarzacz Windows (od razu gra); ten widok już niczym nie steruje.</summary>
+    void ToLegacy()
+    {
+        _legacy = true;
+        _want = false;
+        StopTick();
+        try { _mp.Pause(); _mp.Source = null; } catch { }
+        App.Log($"Film: dawny odtwarzacz (nowy wyłączony przez administratora) — {_a.Name}");
+        Content = MediaViews.Legacy(_url, _a, _posterUri, autoPlay: true);
     }
 
     void Pause()
@@ -392,6 +410,7 @@ sealed class VideoView : UserControl
 
     bool Key(VirtualKey k, bool self)
     {
+        if (_legacy) return false; // dawny odtwarzacz ma własne klawisze
         switch (k)
         {
             case VirtualKey.Space or VirtualKey.Enter when self: Toggle(); return true; // na przycisku Spacja klika przycisk
@@ -418,7 +437,7 @@ sealed class VideoView : UserControl
 
     void EnterFull()
     {
-        if (_isFull || App.Window is not { } win || XamlRoot is null) return;
+        if (_isFull || _legacy || App.Window is not { } win || XamlRoot is null) return;
         _slot.Children.Remove(_stage);
         var host = _host = new UserControl { Content = new Grid { Background = U.B("#ff000000") }.Add(_stage), IsTabStop = true, UseSystemFocusVisuals = false };
         AutomationProperties.SetName(host, "Film na pełnym ekranie: " + _a.Name);

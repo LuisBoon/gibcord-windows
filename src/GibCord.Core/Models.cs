@@ -694,6 +694,13 @@ public sealed class Info
     public WrappedInfo? Wrapped { get; set; }
 
     public bool Has(string feature) => Features.TryGetValue(feature, out var v) && v.ValueKind == JsonValueKind.True;
+    /// <summary>
+    /// 6.10.2: zdalny wyłącznik — funkcja wyłączona tylko wtedy, gdy serwer WPROST podaje false. Brak flagi (serwer sprzed 6.9.3)
+    /// znaczy „włączone”, inaczej stary serwer wyłączyłby wszystkim np. kodowanie transmisji kartą.
+    /// </summary>
+    public bool Off(string feature) => Features.TryGetValue(feature, out var v) && v.ValueKind == JsonValueKind.False;
+    /// <summary>Nazwy funkcji, które serwer wprost wyłączył (posortowane, do porównań i dziennika).</summary>
+    public string OffList => string.Join(",", Features.Where(kv => kv.Value.ValueKind == JsonValueKind.False).Select(kv => kv.Key).Order(StringComparer.Ordinal));
 }
 
 public sealed class BuiltinSound

@@ -194,6 +194,7 @@ public sealed partial class GibCordClient : IAsyncDisposable
         _gw.StatusChanged += (s, d) => _ui(() => { if (session == _session) OnStatus(s, d); });
         _gw.Start();
         _ = LoadInfo();
+        StartInfoPoll(session);
         _ = Fallback(session);
         await Task.CompletedTask;
     }
@@ -209,12 +210,21 @@ public sealed partial class GibCordClient : IAsyncDisposable
     /// <summary>/api/info: wersja i funkcje serwera. Po nim <see cref="SeasonChanged"/> (zima, motywy zależne od wersji serwera).</summary>
     async Task LoadInfo()
     {
-        try { Info = await Api.GetInfo(); _infoAt = Environment.TickCount64; _ui(() => SeasonChanged?.Invoke()); } catch { }
+        try
+        {
+            var old = Info;
+            var fresh = await Api.GetInfo();
+            Info = fresh; _infoAt = Environment.TickCount64;
+            _ui(() => SeasonChanged?.Invoke());
+            if ((old?.OffList ?? "") != fresh.OffList) _ui(() => FeaturesChanged?.Invoke()); // 6.10.2: wyłączniki
+        }
+        catch { }
     }
 
     public async Task Stop()
     {
         _session++;
+        var poll = _infoPoll; _infoPoll = null; poll?.Dispose();
         var wasInVoice = VoiceChannelId != 0;
         VoiceChannelId = 0;
         DropE2ee();
@@ -818,6 +828,60 @@ public sealed partial class GibCordClient : IAsyncDisposable
 
     /// <summary>6.9.1: czy serwer ma daną funkcję (/api/info → features). Bez flagi (serwer sprzed 6.9.1 albo brak danych) — funkcja schowana.</summary>
     public bool Feature(string name) => Offline || Info?.Has(name) == true;
+
+    // ───────────────────────── 6.10.2: zdalne wyłączniki (panel → /api/info) ─────────────────────────
+
+    /// <summary>Wyłącznik „transmisja kodowana kartą graficzną” (wyłączony → następna transmisja koduje procesor).</summary>
+    public const string SwitchGpuEncode = "gpuEncode";
+    /// <summary>Wyłącznik „nowy odtwarzacz filmów w czacie” (wyłączony → dawny odtwarzacz Windows).</summary>
+    public const string SwitchVideoPlayer = "videoPlayer";
+    /// <summary>Co ile /api/info w tle: wyłącznik z panelu dociera najpóźniej po tym czasie (a przed transmisją — od razu, <see cref="FreshInfo"/>).</summary>
+    public const int InfoPollMs = 60_000;
+
+    /// <summary>
+    /// Czy administrator wyłączył tę funkcję zdalnie: tylko gdy serwer WPROST podaje false (<see cref="Info.Off"/>). Bez danych z serwera,
+    /// ze starszym serwerem albo przy jego braku — włączona. Tryb pokazowy: <see cref="DemoOff"/> (zrzuty w CI).
+    /// </summary>
+    public bool RemoteOff(string name) => Offline ? DemoOff.Contains(name) : Info?.Off(name) == true;
+    /// <summary>Tryb pokazowy (--wylaczone a,b): funkcje „wyłączone przez administratora” bez serwera.</summary>
+    public HashSet<string> DemoOff { get; } = [];
+    /// <summary>Zmieniło się, co serwer wprost wyłączył (po odświeżeniu /api/info) — wątek okna.</summary>
+    public event Action? FeaturesChanged;
+
+    Timer? _infoPoll;
+    void StartInfoPoll(int session)
+    {
+        _infoPoll?.Dispose();
+        _infoPoll = new Timer(_ => { if (session == _session && HasToken) _ = RefreshInfo(); }, null, InfoPollMs, InfoPollMs);
+    }
+
+    /// <summary>
+    /// Świeże /api/info w tle, bez przebudowy wyglądu: <see cref="SeasonChanged"/> tylko przy zmianie sezonu albo wersji serwera,
+    /// <see cref="FeaturesChanged"/> przy zmianie wyłączników. Zwraca false, gdy serwer nie odpowiedział (stan zostaje poprzedni).
+    /// </summary>
+    public async Task<bool> RefreshInfo(int timeoutMs = 10_000)
+    {
+        if (Offline) return false;
+        try
+        {
+            using var cts = new CancellationTokenSource(timeoutMs);
+            var fresh = await Api.GetInfo(cts.Token).ConfigureAwait(false);
+            var old = Info;
+            Info = fresh;
+            _infoAt = Environment.TickCount64;
+            if (old is null || old.Season != fresh.Season || old.Version != fresh.Version) _ui(() => SeasonChanged?.Invoke());
+            if ((old?.OffList ?? "") != fresh.OffList) _ui(() => FeaturesChanged?.Invoke());
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Przed startem transmisji: /api/info starsze niż <paramref name="maxAgeMs"/> — odśwież, czekając najwyżej <paramref name="timeoutMs"/>.</summary>
+    public async Task FreshInfo(int maxAgeMs, int timeoutMs)
+    {
+        if (Offline || !HasToken || (Info is not null && Environment.TickCount64 - _infoAt < maxAgeMs)) return;
+        await RefreshInfo(timeoutMs).ConfigureAwait(false);
+    }
     /// <summary>6.9.1: nowe motywy (też jasne), własny motyw i ikony. Serwer nie ma dla nich osobnej flagi (zapisuje settings jak leci), więc znakiem wersji 6.9.1 jest styl nicku.</summary>
     public bool ThemesReady => Feature("nameStyles");
 

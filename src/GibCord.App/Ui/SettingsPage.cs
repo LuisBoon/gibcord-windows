@@ -752,6 +752,9 @@ public sealed partial class SettingsPage : Grid
         mode.SelectionChanged += (_, _) => { p.StreamEncoder = mode.SelectedIndex == 1 ? ScreenEncoderChoice.Cpu : ScreenEncoderChoice.Auto; p.Save(); };
         var items = new List<UIElement?> { Label("Transmisja ekranu"), mode,
             U.T("Karta graficzna koduje obraz bez obciążania procesora — gra i transmisja chodzą płynniej, także w rozmowach szyfrowanych. Gdy karta nie da rady, GibCord sam przechodzi na procesor. Zmiana działa od następnej transmisji.", 11.5, null, Theme.Mu2, wrap: true) };
+        // 6.10.2: zdalny wyłącznik z panelu (serwer wprost podaje gpuEncode: false) — krótko, że to chwilowe i nie trzeba nic robić
+        if (_sh.C.RemoteOff(GibCordClient.SwitchGpuEncode) && ScreenEncoderChoice.Normalize(p.StreamEncoder) == ScreenEncoderChoice.Auto)
+            items.Add(U.T("Administrator GibCorda chwilowo wyłączył kodowanie kartą graficzną, więc transmisje koduje procesor. Trwająca transmisja idzie bez zmian, a gdy usterkę naprawimy, karta wróci sama.", 12, U.Semi, Theme.Yellow, wrap: true));
         if (_sh.W.Screen is { Encoder: { } e } sc)
             items.Add(U.T($"{(sc.Active ? "Teraz" : "Ostatnio")}: {e.Label}{(e.Gpu ? (e.Impl is { } i ? " — " + i.Replace("MF: ", "") : "") : " — " + StreamEncoderInfo.ReasonText(e.Reason))}", 12, U.Semi, e.Gpu ? Theme.Green : Theme.Mu, wrap: true));
         if (ScreenShare.GpuFailures >= ScreenEncoderChoice.MaxFailures && ScreenEncoderChoice.Normalize(p.StreamEncoder) == ScreenEncoderChoice.Auto)

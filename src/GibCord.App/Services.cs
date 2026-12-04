@@ -488,6 +488,7 @@ public static class Updater
                 status("Instalowanie nowej wersji…", null);
                 App.Log("Aktualizacja przy starcie: instalacja pobranej wcześniej " + pending.Version);
                 CloseOtherInstances();
+                CrashWatch.Clean(); // 6.10.2: restart z aktualizacją to zwykłe zamknięcie
                 _mgr.ApplyUpdatesAndRestart(pending, Program.Args);
                 return true;
             }
@@ -503,10 +504,11 @@ public static class Updater
             _ready = u;
             status($"Uruchamianie GibCorda {v}…", null);
             CloseOtherInstances();
+            CrashWatch.Clean();
             _mgr.ApplyUpdatesAndRestart(u.TargetFullRelease, Program.Args);
             return true;
         }
-        catch (Exception ex) { App.Log("Aktualizacja przy starcie: " + ex.Message); return false; }
+        catch (Exception ex) { CrashWatch.Resume(); App.Log("Aktualizacja przy starcie: " + ex.Message); return false; }
     }
 
     /// <summary>Instaluje pobraną aktualizację i uruchamia aplikację od nowa. Zwraca komunikat błędu albo null.</summary>
@@ -516,9 +518,10 @@ public static class Updater
         try
         {
             CloseOtherInstances();
+            CrashWatch.Clean();
             _mgr.ApplyUpdatesAndRestart(_ready.TargetFullRelease);
             return null;
         }
-        catch (Exception ex) { App.Log("Restart z aktualizacją: " + ex); ErrorReport.Send("aktualizacja", ex.GetType().Name + ": " + ex.Message, ex.ToString()); return "Nie udało się zainstalować aktualizacji: " + Why(ex); }
+        catch (Exception ex) { CrashWatch.Resume(); App.Log("Restart z aktualizacją: " + ex); ErrorReport.Send("aktualizacja", ex.GetType().Name + ": " + ex.Message, ex.ToString()); return "Nie udało się zainstalować aktualizacji: " + Why(ex); }
     }
 }
