@@ -9,7 +9,7 @@ namespace GibCord.App;
 /// 6.10.2: raporty awarii, których .NET nie widzi — gdy proces zabije sterownik karty, livekit_ffi albo Media Foundation, żaden kod .NET się
 /// nie wykona. Dlatego: znacznik uruchomienia w katalogu danych (uruchomienie.json — „czysto: nie” od startu, „tak” przy zwykłym zamknięciu)
 /// i przy następnym starcie, jeśli poprzednie skończyło się nieczysto, odczyt Dziennika zdarzeń Windows (Application, bez uprawnień
-/// administratora): „Application Error” 1000 i „.NET Runtime” 1026 dla GibCord.exe od startu tamtego uruchomienia. Raport rodzaju „awaria”
+/// administratora): „Application Error” 1000 i „.NET Runtime” 1023/1025/1026 dla GibCord.exe od startu tamtego uruchomienia. Raport rodzaju „awaria”
 /// idzie przez <see cref="ErrorReport"/> (ten sam Scrub, ten sam wyłącznik w ustawieniach, końcówka dziennika) z podpisem „moduł · kod”.
 /// Znacznik pamięta też transmisję (czy szła, jakim koderem, karta, sterownik) i liczbę oglądanych transmisji. Bez tokenów, e-maili i treści wiadomości.
 /// Bez wpisu w dzienniku (np. wyłączenie komputera, zabity proces) — nic nie wysyłamy.
@@ -112,7 +112,7 @@ static partial class CrashWatch
             var events = CrashEvents.Mine(all, prev.Pid, since, until);
             App.Log($"Poprzednie uruchomienie (proces {prev.Pid}): w Dzienniku zdarzeń {all.Count} zdarzeń awarii GibCorda i innych, z tego tego uruchomienia: {events.Count}");
             if (events.Count == 0) return; // np. wyłączenie komputera albo zabity proces — nie ma czego zgłaszać
-            if (pendingKind == "awaria" && events.All(e => e.Id == 1026 || e.Code is "e0434352"))
+            if (pendingKind == "awaria" && events.All(e => e.Id is 1023 or 1025 or 1026 || e.Code is "e0434352"))
             {
                 App.Log("Poprzednie uruchomienie: awarię .NET opisuje już raport zapisany przy awarii — bez drugiego raportu");
                 return;
@@ -141,7 +141,7 @@ static partial class CrashWatch
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool EvtClose(IntPtr handle);
 
-    /// <summary>Zdarzenia z kanału Application (od najnowszych), najwyżej <paramref name="max"/>; tylko 1000/1026, które da się odczytać.</summary>
+    /// <summary>Zdarzenia z kanału Application (od najnowszych), najwyżej <paramref name="max"/>; tylko 1000 i 102x, które da się odczytać.</summary>
     static unsafe List<CrashEvent> Read(string query, int max)
     {
         var list = new List<CrashEvent>();

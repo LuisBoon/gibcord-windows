@@ -51,6 +51,20 @@ public sealed class CrashTests
            at GibCord.App.Ui.ChatView.Rebuild() in C:\a\gibcord-windows\src\GibCord.App\Ui\ChatView.cs:line 412
         """;
 
+    /// <summary>Prawdziwe zdarzenie z CI (Windows, .NET 10): zapis pod zły adres w funkcji natywnej wołanej z .NET — bez „Exception Info”.</summary>
+    const string PInvoke1026 = """
+        Application: GibCord.exe
+        CoreCLR Version: 10.0.1526.53008
+        .NET Version: 10.0.15
+        Description: The process was terminated due to an unhandled exception.
+        Stack:
+           at GibCord.App.CrashWatch.RtlFillMemory(IntPtr, UIntPtr, Byte)
+           at GibCord.App.CrashWatch+<DemoTest>d__32.MoveNext()
+           at System.Threading.ExecutionContext.RunInternal(System.Threading.ExecutionContext, System.Threading.ContextCallback, System.Object)
+           at Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext+<>c__DisplayClass2_0.<Post>b__0()
+        """;
+    static string NetEvent(int id, string time, int pid, string text) => NetRuntime(time, pid, text).Replace("<EventID Qualifiers=\"0\">1026</EventID>", $"<EventID Qualifiers=\"0\">{id}</EventID>");
+
     static readonly DateTimeOffset T0 = new(2026, 12, 4, 20, 0, 0, TimeSpan.Zero);
     static RunMarker Run(int pid = 8012, bool sending = true) => new()
     {
@@ -185,9 +199,34 @@ public sealed class CrashTests
     }
 
     [Fact]
+    public void JakWCiNaWindowsie()
+    {
+        // zapis pod zły adres w ntdll wołanej z .NET: Windows wskazuje coreclr.dll, ramka .NET mówi, skąd
+        var av = CrashEvents.Describe([CrashEvents.Parse(AppError("2026-12-04T20:17:04Z", "coreclr.dll", "c0000005", "000000000035916f", "0x1CCC", modVer: "10.0.1526.53008"))!,
+            CrashEvents.Parse(NetEvent(1026, "2026-12-04T20:17:04Z", 0x1CCC, PInvoke1026))!], Run(0x1CCC))!;
+        Assert.Equal("kod c0000005 @ GibCord.App.CrashWatch.RtlFillMemory(IntPtr, UIntPtr, Byte)", av.Signature);
+        Assert.Equal("Awaria w kodzie wołanym z .NET: kod c0000005: naruszenie dostępu do pamięci w GibCord.App.CrashWatch.RtlFillMemory(IntPtr, UIntPtr, Byte) (moduł coreclr.dll, kod 0xC0000005)", av.Message);
+        Assert.Equal("coreclr.dll", av.Extra["modul"]);
+        Assert.Contains(".NET Runtime 1026:", av.Detail);
+        // FailFast: Windows zapisuje 1000 (GibCord.dll, 80131623) i .NET Runtime 1025
+        var ff = CrashEvents.Parse(NetEvent(1025, "2026-12-04T20:17:37Z", 0x25D8, FailFast1026))!;
+        Assert.Equal(1025, ff.Id);
+        var r = CrashEvents.Describe(CrashEvents.Mine([CrashEvents.Parse(AppError("2026-12-04T20:17:37Z", "GibCord.dll", "80131623", "2a46d2", "0x25D8", modVer: "6.0.0.0"))!, ff], 0x25D8, T0, T0.AddHours(1)), Run(0x25D8))!;
+        Assert.Equal("FailFast @ GibCord.App.CrashWatch+<DemoTest>d__30.MoveNext()", r.Signature);
+        Assert.Contains(".NET Runtime 1025:", r.Detail);
+        // bez 1025 (np. starszy Windows): dalej raport, podpis z modułu
+        Assert.Equal("GibCord.dll · 80131623", CrashEvents.Describe([CrashEvents.Parse(AppError("2026-12-04T20:17:37Z", "GibCord.dll", "80131623", "2a46d2", "0x25D8"))!], Run(0x25D8))!.Signature);
+        // wątek bez .NET skacze pod zły adres: Windows kończy proces kodem c0000409, moduł „unknown”
+        var th = CrashEvents.Describe([CrashEvents.Parse(AppError("2026-12-04T20:17:21Z", "unknown", "c0000409", "00007ff81718428f", "0x1D10", modVer: "0.0.0.0"))!], Run(0x1D10))!;
+        Assert.Equal("unknown · c0000409", th.Signature);
+        Assert.True(CrashEvents.IsRuntimeModule("CoreCLR.dll"));
+        Assert.False(CrashEvents.IsRuntimeModule("nvwgf2umx.dll"));
+    }
+
+    [Fact]
     public void ZapytanieIPomocnicze()
     {
-        Assert.Equal("*[System[((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='.NET Runtime'] and EventID=1026)) and TimeCreated[@SystemTime>='2026-12-04T19:59:55.000Z']]]",
+        Assert.Equal("*[System[((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='.NET Runtime'] and (EventID=1023 or EventID=1025 or EventID=1026))) and TimeCreated[@SystemTime>='2026-12-04T19:59:55.000Z']]]",
             CrashEvents.Query(T0.AddSeconds(-5)));
         Assert.Equal("31.0.15.3623", CrashEvents.DriverVersion((31L << 48) | (0L << 32) | (15L << 16) | 3623L));
         Assert.Equal("c0000005", CrashEvents.Code("0xC0000005"));

@@ -237,8 +237,8 @@ jobs:
           $log = Join-Path $env:LOCALAPPDATA 'GibCord6-dane\dziennik.txt'
           $zle = @()
           $przypadki = @(
-            @{ n = 'natywna'; oczekuj = 'c0000005|AccessViolation' },
-            @{ n = 'watek'; oczekuj = 'c0000005' },
+            @{ n = 'natywna'; oczekuj = 'kod c0000005 @ GibCord.App.CrashWatch.RtlFillMemory' },
+            @{ n = 'watek'; oczekuj = 'c0000409|c0000005' },
             @{ n = 'dotnet'; oczekuj = 'FailFast' }
           )
           foreach ($t in $przypadki) {
@@ -248,7 +248,7 @@ jobs:
             if (-not $p.WaitForExit(60000)) { $p.Kill(); $zle += "$($t.n): proces nie padł"; continue }
             Write-Host ("== {0}: kod wyjścia 0x{1:X8}" -f $t.n, $p.ExitCode)
             Start-Sleep 8
-            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1026; StartTime = $od } -MaxEvents 4 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "-- $($_.TimeCreated) $($_.ProviderName) $($_.Id)"; Write-Host ($_.Message -split "`n" | Select-Object -First 12 | Out-String) }
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1023, 1025, 1026; StartTime = $od } -MaxEvents 4 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "-- $($_.TimeCreated) $($_.ProviderName) $($_.Id)"; Write-Host ($_.Message -split "`n" | Select-Object -First 12 | Out-String) }
             $p2 = Start-Process -FilePath publish\GibCord.exe -ArgumentList '--demo','--view','chat','--awaria-test','sprawdz' -PassThru
             $null = $p2.Handle
             if (-not $p2.WaitForExit(60000)) { $p2.Kill() }

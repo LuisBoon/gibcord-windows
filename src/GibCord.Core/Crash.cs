@@ -42,7 +42,7 @@ public sealed record RunMarker
     }
 }
 
-/// <summary>Jedno zdarzenie z Dziennika zdarzeń Windows (Application): „Application Error” 1000 albo „.NET Runtime” 1026.</summary>
+/// <summary>Jedno zdarzenie z Dziennika zdarzeń Windows (Application): „Application Error” 1000 albo „.NET Runtime” 1023 / 1025 / 1026.</summary>
 public sealed record CrashEvent(int Id, DateTimeOffset Time, string App, int? Pid, string? AppVersion = null, string? Module = null, string? ModuleVersion = null,
     string? Code = null, string? Offset = null, string? ModulePath = null, string? Text = null)
 {
@@ -55,7 +55,10 @@ public sealed record CrashReport(string Message, string Signature, string Detail
 
 /// <summary>
 /// 6.10.2: awaria, której .NET nie widzi (sterownik karty, livekit_ffi, Media Foundation…) — Windows zapisuje ją w Dzienniku zdarzeń
-/// (Application): „Application Error” 1000 (moduł, kod wyjątku, przesunięcie) i — gdy padło w kodzie .NET — „.NET Runtime” 1026 (stos).
+/// (Application): „Application Error” 1000 (moduł, kod wyjątku, przesunięcie) i — gdy padło w kodzie .NET — „.NET Runtime” (stos):
+/// 1026 nieobsłużony wyjątek albo naruszenie pamięci w kodzie wołanym z .NET, 1025 Environment.FailFast, 1023 błąd samego środowiska .NET.
+/// Sprawdzone w CI na Windowsie: zapis pod zły adres w funkcji natywnej wołanej z .NET Windows przypisuje modułowi coreclr.dll
+/// (wtedy liczy się ramka .NET z 1026), wątek bez .NET kończy się kodem c0000409 i modułem „unknown”, FailFast daje 1000 + 1025.
 /// Tu: zapytanie do dziennika, odczyt zdarzeń (XML) i złożenie raportu z podpisem do grupowania. Bez Windowsa — testy na Linuksie.
 /// </summary>
 public static class CrashEvents
@@ -67,10 +70,10 @@ public static class CrashEvents
 
     /// <summary>Zapytanie XPath do kanału Application: oba rodzaje zdarzeń od chwili <paramref name="since"/>.</summary>
     public static string Query(DateTimeOffset since) =>
-        "*[System[((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='.NET Runtime'] and EventID=1026))" +
+        "*[System[((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='.NET Runtime'] and (EventID=1023 or EventID=1025 or EventID=1026)))" +
         $" and TimeCreated[@SystemTime>='{since.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture)}']]]";
 
-    /// <summary>XML zdarzenia (EvtRender) → zdarzenie; null, gdy to nie 1000/1026 albo XML jest zły.</summary>
+    /// <summary>XML zdarzenia (EvtRender) → zdarzenie; null, gdy to nie 1000 / 1023 / 1025 / 1026 albo XML jest zły.</summary>
     public static CrashEvent? Parse(string xml)
     {
         XElement root;
@@ -99,11 +102,11 @@ public static class CrashEvents
                 Code(F("ExceptionCode")), Offset(F("FaultingOffset")), F("ModulePath"))
             { PidDec = pidText is not null && Regex.IsMatch(pidText, "^[0-9]+$") && int.TryParse(pidText, CultureInfo.InvariantCulture, out var pd) ? pd : null };
         }
-        if (id == 1026 && provider == ".NET Runtime")
+        if (id is 1023 or 1025 or 1026 && provider == ".NET Runtime")
         {
             var text = string.Join("\n", data.Select(d => d.Value)).Replace("\r\n", "\n").Trim();
             var app = Regex.Match(text, @"^Application:\s*(.+)$", RegexOptions.Multiline).Groups[1].Value.Trim();
-            return new CrashEvent(1026, time, app, execPid, Text: text);
+            return new CrashEvent(id, time, app, execPid, Text: text);
         }
         return null;
     }
@@ -128,6 +131,10 @@ public static class CrashEvents
         var h = (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s[2..] : s).Trim().ToLowerInvariant();
         return Regex.IsMatch(h, "^[0-9a-f]{1,16}$") ? "0x" + h.PadLeft(16, '0') : null;
     }
+
+    /// <summary>Moduły samego środowiska .NET i aplikacji — Windows wskazuje je, gdy awarię przechwyciło .NET (np. naruszenie pamięci w kodzie natywnym wołanym z .NET).</summary>
+    static readonly HashSet<string> RuntimeModules = new(StringComparer.OrdinalIgnoreCase) { "coreclr.dll", "clrjit.dll", "System.Private.CoreLib.dll", "hostpolicy.dll", "hostfxr.dll", "GibCord.dll", "GibCord.exe", "GibCord.Core.dll" };
+    public static bool IsRuntimeModule(string? module) => module is not null && RuntimeModules.Contains(module);
 
     /// <summary>Opis znanych kodów wyjątków po polsku.</summary>
     public static string? CodeText(string? code) => code switch
@@ -162,18 +169,21 @@ public static class CrashEvents
 
     /// <summary>
     /// Raport z zdarzeń jednej awarii. Awaria natywna (1000 z kodem innym niż wyjątek .NET): podpis „moduł · kod”, np. „nvwgf2umx.dll · c0000005”.
-    /// Awaria w .NET (1026, np. FailFast, przepełnienie stosu, wyjątek poza zasięgiem obsługi): podpis „typ @ pierwsza ramka”.
+    /// Awaria w .NET (102x: FailFast, przepełnienie stosu, wyjątek poza zasięgiem obsługi, naruszenie pamięci w kodzie natywnym wołanym z .NET,
+    /// gdy Windows wskazuje coreclr.dll): podpis „typ @ pierwsza ramka” albo „kod c0000005 @ pierwsza ramka”.
     /// Dopiski z <paramref name="run"/>: czy trwała transmisja i jakim koderem, karta, sterownik, oglądane transmisje.
     /// </summary>
     public static CrashReport? Describe(IReadOnlyList<CrashEvent> events, RunMarker run, IReadOnlyList<string>? gpus = null)
     {
         var app = events.LastOrDefault(e => e.Id == 1000);
-        var net = events.LastOrDefault(e => e.Id == 1026);
+        var net = events.LastOrDefault(e => e.Id is 1023 or 1025 or 1026);
         if (app is null && net is null) return null;
         var extra = new Dictionary<string, object?>();
         var time = (app ?? net)!.Time;
         string message, signature;
-        var managed = net is not null && (app is null || app.Code is "e0434352" or "80131623" or "c0000409" or "c00000fd" || app.Module is null);
+        // awaria „w .NET”: zgłosiło ją środowisko .NET (zdarzenie 102x), a Windows wskazuje wyjątek .NET albo moduł samego środowiska / aplikacji
+        // (coreclr.dll przy naruszeniu pamięci w funkcji natywnej wołanej z .NET) — wtedy podpis z ramki .NET mówi więcej niż „coreclr.dll”
+        var managed = net is not null && (app is null || app.Module is null || app.Code is "e0434352" or "80131623" or "c0000409" or "c00000fd" || IsRuntimeModule(app.Module));
         var (type, what, frame) = net is not null ? NetInfo(net.Text ?? "") : (null, null, null);
         if (app is not null)
         {
@@ -181,10 +191,13 @@ public static class CrashEvents
             extra["kodOpis"] = CodeText(app.Code); extra["przesuniecie"] = app.Offset; extra["modulSciezka"] = app.ModulePath;
         }
         if (net is not null) { extra["wyjatek"] = type; extra["ramka"] = frame; }
-        if (managed && type is not null && !(app is not null && app.Code == "c0000005" && type.StartsWith("kod ")))
+        if (managed && (type is not null || frame is not null))
         {
-            signature = type + (frame is not null ? " @ " + frame : "");
-            message = $"Awaria .NET: {type}{(what is { Length: > 0 } ? ": " + what : "")}" + (app?.Module is { } am ? $" (moduł {am}, kod 0x{app.Code?.ToUpperInvariant()})" : "");
+            var head = type ?? (app?.Code is { } ac ? "kod " + ac : "awaria .NET");
+            what ??= type is null ? CodeText(app?.Code) : null;
+            signature = head + (frame is not null ? " @ " + frame : "");
+            message = (type is null && app is not null ? $"Awaria w kodzie wołanym z .NET: {head}" : $"Awaria .NET: {head}") + (what is { Length: > 0 } ? ": " + what : "") +
+                (frame is not null && type is null ? $" w {frame}" : "") + (app?.Module is { } am ? $" (moduł {am}, kod 0x{app.Code?.ToUpperInvariant()})" : "");
         }
         else if (app is not null)
         {
@@ -224,12 +237,12 @@ public static class CrashEvents
             : $"W chwili awarii: bez transmisji{(run.Encoder is not null ? $" (ostatnia: koder {run.Encoder})" : "")}");
         d.AppendLine($"Rozmowa: {(run.Voice ? "tak" : "nie")}, oglądane transmisje: {run.Watching}");
         if (gpus is { Count: > 0 }) d.AppendLine("Karty graficzne: " + string.Join("; ", gpus));
-        if (net?.Text is { Length: > 0 } nt) { d.AppendLine(); d.AppendLine(".NET Runtime 1026:"); d.AppendLine(nt.Length > 12_000 ? nt[..12_000] + "\n…" : nt); }
+        if (net?.Text is { Length: > 0 } nt) { d.AppendLine(); d.AppendLine($".NET Runtime {net.Id}:"); d.AppendLine(nt.Length > 12_000 ? nt[..12_000] + "\n…" : nt); }
         return new CrashReport(message.Length > 1500 ? message[..1500] : message, signature.Length > 180 ? signature[..180] : signature, d.ToString().TrimEnd(), extra, time);
     }
 
     /// <summary>
-    /// „.NET Runtime” 1026 → (typ, opis, pierwsza ramka). Typ: „System.X” z „Exception Info: System.X: …”, „kod c0000005” z „Exception Info: exception code …”,
+    /// „.NET Runtime” 102x → (typ, opis, pierwsza ramka). Typ: „System.X” z „Exception Info: System.X: …”, „kod c0000005” z „Exception Info: exception code …”,
     /// „FailFast” z „…through System.Environment.FailFast”, „błąd środowiska .NET” z „internal error in the .NET Runtime”. Ramka bez ścieżek i numerów linii.
     /// </summary>
     public static (string? Type, string? What, string? Frame) NetInfo(string text)
