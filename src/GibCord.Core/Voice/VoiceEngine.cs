@@ -224,6 +224,7 @@ public sealed class VoiceEngine : IAsyncDisposable
         foreach (var a in _audio.Values) a.Dispose();
         _audio.Clear();
         _feeds.Clear();
+        _screenRetries.Clear(); _retryAt.Clear();
         _remoteLoudAt.Clear();
         _viewTimer?.Dispose(); _viewTimer = null;
         lock (_gate) { _watching.Clear(); _views.Clear(); }
@@ -325,6 +326,11 @@ public sealed class VoiceEngine : IAsyncDisposable
     void Wire(Room room)
     {
         room.LocalTrackPublished += (_, _) => { if (ReferenceEquals(_room, room)) ApplyKeyIndex(); }; // 6.4: nowa ścieżka (kamera, ekran) też bieżącym kluczem
+        // 6.10.1: ktoś zaczął oglądać moją transmisję z gotowym H.264 — klatka kluczowa od razu i jeszcze raz po chwili (nie czekamy na jego prośbę)
+        room.LocalTrackSubscribed += (_, e) =>
+        {
+            if (ReferenceEquals(_room, room) && _screenEncoded is { } enc && e.Publication?.Sid == _screenSid) enc.Keys.NewViewer(Environment.TickCount64);
+        };
         room.E2EEStateChanged += (_, e) =>
         {
             if (!ReferenceEquals(_room, room) || Uid(e.Participant) is not long u || e.Participant?.Identity == _media?.Identity) return;
@@ -418,7 +424,7 @@ public sealed class VoiceEngine : IAsyncDisposable
     }
 
     /// <summary>Zacznij oglądać transmisję osoby (obraz + dźwięk ekranu).</summary>
-    public void Watch(long uid) { lock (_gate) _watching.Add(uid); Resubscribe(uid); Raise(); }
+    public void Watch(long uid) { lock (_gate) _watching.Add(uid); _screenRetries.TryRemove(uid, out _); Resubscribe(uid); Raise(); }
     public void Unwatch(long uid) { lock (_gate) { _watching.Remove(uid); _views.Remove(uid); } Resubscribe(uid); Raise(); }
     public bool IsWatching(long uid) { lock (_gate) return _watching.Contains(uid); }
 
@@ -468,6 +474,51 @@ public sealed class VoiceEngine : IAsyncDisposable
             foreach (var (uid, v) in _views) if (v.Update(now)) (apply ??= []).Add((uid, v.Current));
         }
         if (apply is not null) foreach (var (uid, q) in apply) ApplyView(uid, q);
+        CheckStuckScreens(Environment.TickCount64);
+    }
+
+    // ───────────────────────── 6.10.1: oglądana transmisja bez obrazu ─────────────────────────
+
+    public const int StuckScreenMs = 4000, MaxScreenRetries = 3;
+    readonly ConcurrentDictionary<long, int> _screenRetries = new();
+    readonly ConcurrentDictionary<string, long> _retryAt = new();
+
+    /// <summary>Ile razy ponawialiśmy subskrypcję transmisji osoby, bo przez 4 s nie było obrazu (raport „odnowienia”).</summary>
+    public int ScreenRetries(long uid) => _screenRetries.TryGetValue(uid, out var n) ? n : 0;
+
+    /// <summary>
+    /// Oglądam transmisję, a przez <see cref="StuckScreenMs"/> ms od subskrypcji nie przyszła ani jedna klatka — subskrypcja od nowa
+    /// (serwer prosi nadawcę o klatkę kluczową dla nowego widza). Najwyżej <see cref="MaxScreenRetries"/> razy na osobę, co 4 s.
+    /// Nieruchomy ekran po pierwszej klatce to nie problem — liczy się tylko „nic od początku”.
+    /// </summary>
+    void CheckStuckScreens(long now)
+    {
+        if (_room is not { } room || _videoPaused) return;
+        foreach (var f in _feeds.Values)
+        {
+            if (!f.Screen || f.Sequence > 0 || now - f.SubscribedAt < StuckScreenMs) continue;
+            if (ScreenRetries(f.UserId) >= MaxScreenRetries || !IsWatching(f.UserId)) continue;
+            if (_retryAt.TryGetValue(f.TrackSid, out var t) && now - t < StuckScreenMs) continue;
+            RemoteTrackPublication? pub = null;
+            foreach (var p in room.RemoteParticipants.Values)
+                foreach (var x in p.TrackPublications.Values)
+                    if (x is RemoteTrackPublication rp && rp.Sid == f.TrackSid) pub = rp;
+            if (pub is null) continue;
+            _retryAt[f.TrackSid] = now;
+            var n = _screenRetries.AddOrUpdate(f.UserId, 1, (_, c) => c + 1);
+            try { Note?.Invoke($"Oglądanie: {StuckScreenMs / 1000} s bez obrazu transmisji osoby {f.UserId} — subskrypcja od nowa ({n}. raz)"); } catch { }
+            var uid = f.UserId;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    pub.SetSubscribed(false);
+                    await Task.Delay(300).ConfigureAwait(false);
+                    if (IsWatching(uid) && !_videoPaused && ReferenceEquals(_room, room)) pub.SetSubscribed(true);
+                }
+                catch { }
+            });
+        }
     }
 
     void ApplyView(long uid, VideoQuality q)
@@ -500,7 +551,7 @@ public sealed class VoiceEngine : IAsyncDisposable
         }
         else if (track.Kind == TrackKind.KindVideo)
         {
-            var feed = new VideoFeed { UserId = uid, Screen = pub.Source == TrackSource.SourceScreenshare, TrackSid = pub.Sid, Source = track };
+            var feed = new VideoFeed { UserId = uid, Screen = pub.Source == TrackSource.SourceScreenshare, TrackSid = pub.Sid, Source = track, SubscribedAt = Environment.TickCount64 };
             if (!_feeds.TryAdd(pub.Sid, feed)) return;
             if (feed.Screen) // 6.6.2: nowa subskrypcja zaczyna od pełnej warstwy — przypominamy, o którą prosimy
             {
@@ -820,22 +871,74 @@ public sealed class VoiceEngine : IAsyncDisposable
         var room = _room;
         if (room?.LocalParticipant is not { } lp) return null;
         await StopScreenShare().ConfigureAwait(false);
-        var src = new EncodedVideoSource(width, height);
-        var enc = new EncodedScreen(this, src, width, height);
+        var (enc, track) = NewEncodedScreen(width, height, fps);
         try
         {
-            var track = LocalVideoTrack.Create("screen", src);
-            var pub = await lp.PublishTrackAsync(track, new TrackPublishOptions
-            {
-                Source = TrackSource.SourceScreenshare, Simulcast = false, VideoCodec = VideoCodec.H264,
-                VideoEncoder = VideoEncoderBackend.EncoderBackendPreEncoded,
-                VideoEncoding = new VideoEncodingOptions { MaxBitrate = ScreenBitrate(width, height, fps), MaxFramerate = (uint)fps },
-            }).ConfigureAwait(false);
+            var pub = await lp.PublishTrackAsync(track, EncodedPublishOptions(width, height, fps)).ConfigureAwait(false);
             _screenEncoded = enc; _screenTrack = track; _screenSid = pub.Sid;
         }
         catch { enc.Close(); throw; }
         ScreenFps = fps; ScreenHeight = height;
         if (withAudio) await PublishScreenAudio(lp).ConfigureAwait(false);
+        Raise();
+        return enc;
+    }
+
+    (EncodedScreen, LocalVideoTrack) NewEncodedScreen(int width, int height, int fps)
+    {
+        var src = new EncodedVideoSource(width, height);
+        return (new EncodedScreen(this, src, width, height, fps), LocalVideoTrack.Create("screen", src));
+    }
+
+    static TrackPublishOptions EncodedPublishOptions(int width, int height, int fps) => new()
+    {
+        Source = TrackSource.SourceScreenshare, Simulcast = false, VideoCodec = VideoCodec.H264,
+        VideoEncoder = VideoEncoderBackend.EncoderBackendPreEncoded,
+        VideoEncoding = new VideoEncodingOptions { MaxBitrate = ScreenBitrate(width, height, fps), MaxFramerate = (uint)fps },
+    };
+
+    /// <summary>
+    /// 6.10.1: czy LiveKit naprawdę wysyła gotowe H.264 tej transmisji (statystyki nadawcy: kodek i zakodowane ramki).
+    /// Null = w porządku albo za wcześnie; inaczej powód („zly-kodek:vp8”, „nie-wysyla”) — wtedy <see cref="RepublishEncodedScreen"/>.
+    /// </summary>
+    public async Task<string?> CheckEncodedScreen()
+    {
+        var enc = _screenEncoded;
+        if (enc is null || enc.Closed) return null;
+        var stats = await ScreenStats().ConfigureAwait(false);
+        var s = stats is null ? null : StreamProbe.Read(stats, true);
+        if (!ReferenceEquals(enc, _screenEncoded)) return null;
+        return enc.Check.Add(Environment.TickCount64, enc.Accepted, s?.Codec, s?.Frames ?? 0);
+    }
+
+    /// <summary>Do dziennika: kodek, koder i liczniki nadawanej ścieżki obrazu.</summary>
+    public async Task<string> ScreenSendDiag()
+    {
+        var stats = await ScreenStats().ConfigureAwait(false);
+        var s = stats is null ? null : StreamProbe.Read(stats, true);
+        return s is null ? "brak statystyk nadawcy" : $"kodek {s.Codec ?? "?"}, koder {s.Impl ?? "?"}, zakodowane {s.Frames}, wysłane {s.Bytes} B, {s.W}×{s.H}";
+    }
+
+    /// <summary>
+    /// 6.10.1: ścieżka gotowego H.264 nie wysyła (np. wynegocjowany inny kodek) — publikujemy ją od nowa (nowa negocjacja), dźwięk ekranu zostaje.
+    /// Przed publikacją chwila przerwy, żeby nie trafić w trwającą negocjację. Zwraca nowy obiekt na ramki (null = nie ma rozmowy / nie wyszło).
+    /// </summary>
+    public async Task<EncodedScreen?> RepublishEncodedScreen()
+    {
+        if (_room?.LocalParticipant is not { } lp || _screenEncoded is not { } old) return null;
+        var sid = _screenSid;
+        _screenEncoded = null; _screenTrack = null; _screenSid = null;
+        old.Close();
+        if (sid is not null) { try { await lp.UnpublishTrackAsync(sid).ConfigureAwait(false); } catch { } }
+        await Task.Delay(500).ConfigureAwait(false);
+        if (_room?.LocalParticipant is not { } lp2 || !ReferenceEquals(lp2, lp)) return null;
+        var (enc, track) = NewEncodedScreen(old.Width, old.Height, old.Fps);
+        try
+        {
+            var pub = await lp.PublishTrackAsync(track, EncodedPublishOptions(old.Width, old.Height, old.Fps)).ConfigureAwait(false);
+            _screenEncoded = enc; _screenTrack = track; _screenSid = pub.Sid;
+        }
+        catch { enc.Close(); Raise(); return null; }
         Raise();
         return enc;
     }

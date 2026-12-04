@@ -387,6 +387,51 @@ public sealed class ScreenEncodingTests
     }
 
     [Fact]
+    public void SprawdzenieWysylaniaGotowegoH264()
+    {
+        var c = new EncodedSendCheck();
+        // zdrowo: przybywa zakodowanych ramek
+        for (long t = 0, p = 0, e = 0; t < 10_000; t += 1000, p += 15, e += 15) Assert.Null(c.Add(t, p, "h264", e));
+        // inny kodek niż H.264 (raz w CI: „frame codec does not match sender codec”) — od razu
+        Assert.Equal("zly-kodek:vp8", new EncodedSendCheck().Add(0, 0, "vp8", 0));
+        // nowa ścieżka: podajemy ramki, a żadna nie zakodowana przez 6 s (czas na połączenie) → nie wysyła
+        var d = new EncodedSendCheck();
+        Assert.Null(d.Add(0, 0, null, 0));
+        Assert.Null(d.Add(3000, 45, "h264", 0));
+        Assert.Null(d.Add(5000, 75, "h264", 0));
+        Assert.Equal(EncodedSendCheck.NotSending, d.Add(6000, 90, "h264", 0));
+        // wysyłała, potem przestała: 3 s
+        var e2 = new EncodedSendCheck();
+        Assert.Null(e2.Add(0, 0, "h264", 0));
+        Assert.Null(e2.Add(1000, 15, "h264", 10));
+        Assert.Null(e2.Add(3000, 45, "h264", 10));
+        Assert.Equal(EncodedSendCheck.NotSending, e2.Add(4000, 60, "h264", 10));
+        // nieruchomy ekran: nic nie podajemy — to nie błąd
+        var s = new EncodedSendCheck();
+        Assert.Null(s.Add(0, 100, "h264", 90));
+        Assert.Null(s.Add(10_000, 100, "h264", 90));
+        // po nowej publikacji liczniki od zera
+        s.Reset();
+        Assert.Null(s.Add(11_000, 0, "h264", 0));
+    }
+
+    [Fact]
+    public void ZaplanowaneKlatkiKluczowe()
+    {
+        var k = new KeyframeSchedule(1000);
+        Assert.False(k.Due(1500));
+        Assert.True(k.Due(2000));   // 1 s po publikacji
+        Assert.False(k.Due(2100));
+        Assert.True(k.Due(3600));   // 2,5 s po publikacji
+        Assert.False(k.Due(10_000));
+        k.NewViewer(20_000);        // nowy widz: od razu i po 1,5 s
+        Assert.True(k.Due(20_000));
+        Assert.False(k.Due(21_000));
+        Assert.True(k.Due(21_500));
+        Assert.False(k.Due(30_000));
+    }
+
+    [Fact]
     public void PrzeplywnoscTransmisjiTakaJakPrzed610()
     {
         Assert.Equal(8_000_000u, VoiceEngine.ScreenBitrate(1920, 1080, 60));
@@ -461,36 +506,11 @@ public sealed class EncodedScreenTests
         Assert.True(jan.ScreenSharing);
         ola.Watch(31);
 
-        var ps = new H264Params();
-        var rate = new EncoderRate(VoiceEngine.ScreenBitrate(320, 180, 15), 15);
-        long keyReq = 0, forced = 0; ulong lastBps = 0; var i = 0;
-        using var cts = new CancellationTokenSource();
-        var t0 = Environment.TickCount64;
-        // „koder”: kolejne ramki z pliku; prośba o klatkę kluczową = skok do najbliższej IDR (w aplikacji: CODECAPI_AVEncVideoForceKeyFrame)
-        var feed = Task.Run(async () =>
-        {
-            long n = 0;
-            while (!cts.IsCancellationRequested)
-            {
-                var now = Environment.TickCount64;
-                var fb = sink!.TakeFeedback();
-                if (fb.Key) keyReq++;
-                if (fb.Bps is { } b) lastBps = b;
-                if (rate.OnFeedback(fb.Key, fb.Bps, fb.Fps, now).Key)
-                {
-                    forced++;
-                    while (!H264AnnexB.HasIdr(frames[i % frames.Count])) i++;
-                }
-                var data = H264AnnexB.Prepare(frames[i % frames.Count], ps, out var key);
-                i++;
-                if (data is not null) sink.Push(data, 320, 180, key, (now - t0) * 1000);
-                n++;
-                var due = t0 + n * 66 - Environment.TickCount64;
-                if (due > 0) await Task.Delay((int)due);
-            }
-        });
+        var fe = new FileEncoder(jan, sink!, frames, "GotoweH264");
+        fe.Start();
         long seenO = 0, seenE = 0, gotO = 0, gotE = 0;
         var okO = await Until(() => (gotO += Decoded(ola, 31, ref seenO)) >= 15, 20000);
+        var diagO = await jan.ScreenSendDiag(); // stan nadawcy w chwili, gdy Ola już powinna widzieć obraz
         // Ewa dołącza po kilku sekundach — pierwsza IDR z pliku już dawno minęła
         await ewa.ConnectAsync(Media(cid, "33", "Ewa"), 64, true, false);
         ewa.Watch(31);
@@ -499,12 +519,12 @@ public sealed class EncodedScreenTests
         var sample = stats is null ? null : StreamProbe.Read(stats, true);
 
         // awaria karty w trakcie → ta sama transmisja dalej procesorem (nowa ścieżka obrazu)
-        cts.Cancel();
-        await feed;
+        await fe.StopAsync();
+        var last = fe.Sink;
         var push = await jan.ScreenToCpu(320, 180, 15);
         Assert.NotNull(push);
-        Assert.True(sink!.Closed);
-        Assert.False(sink.Push(frames[0], 320, 180, true, 0)); // stare ramki z karty już nie idą
+        Assert.True(last.Closed);
+        Assert.False(last.Push(frames[0], 320, 180, true, 0)); // stare ramki z karty już nie idą
         using var cts2 = new CancellationTokenSource();
         var cpu = Task.Run(async () =>
         {
@@ -520,15 +540,71 @@ public sealed class EncodedScreenTests
         await jan.StopScreenShare();
         Assert.False(jan.ScreenSharing);
 
-        Assert.True(okO, $"Ola nie widzi gotowego H.264 (klatek: {gotO}, przyjętych: {sink.Accepted}, odrzuconych: {sink.Dropped})");
-        Assert.True(okE, $"Ewa (później) nie widzi obrazu (klatek: {gotE}, prośby o klatkę kluczową: {keyReq})");
-        Assert.True(keyReq > 0, "brak próśb o klatkę kluczową od LiveKit");
-        Assert.True(forced > 0, "prośba o klatkę kluczową nie dotarła do „kodera”");
-        Assert.True(lastBps > 0, "brak docelowej przepływności z oceny łącza");
-        Assert.True(sink.Keyframes > 1, "klatki kluczowe nie poszły");
+        fe.Log($"Ola {gotO}, Ewa {gotE}, prośby o IDR {fe.KeyRequests}, wymuszone {fe.Forced}, IDR wysłane {fe.KeysSent}, publikacje od nowa {fe.Republished}, odnowienia u Oli {ola.ScreenRetries(31)}, u Ewy {ewa.ScreenRetries(31)}");
+        Assert.True(okO, $"Ola nie widzi gotowego H.264 (klatek: {gotO}, przyjętych: {last.Accepted}, odrzuconych: {last.Dropped}, publikacje od nowa: {fe.Republished}; nadawca: {diagO})");
+        Assert.True(okE, $"Ewa (później) nie widzi obrazu (klatek: {gotE}, prośby o klatkę kluczową: {fe.KeyRequests})");
+        Assert.True(fe.KeyRequests > 0, "brak próśb o klatkę kluczową od LiveKit");
+        Assert.True(fe.Forced > 0, "prośba o klatkę kluczową nie dotarła do „kodera”");
+        Assert.True(fe.LastBps > 0, "brak docelowej przepływności z oceny łącza");
+        Assert.True(fe.KeysSent > 1, "klatki kluczowe nie poszły");
         Assert.Equal("LiveKit pre-encoded passthrough", sample?.Impl);
         Assert.True(okC, $"po przejściu na procesor Ola nie widzi obrazu (klatek: {gotC})");
         Assert.NotEqual("LiveKit pre-encoded passthrough", sample2?.Impl);
+    }
+
+    /// <summary>
+    /// 6.10.1: ścieżka gotowego H.264, której LiveKit nie wysyła (każda ramka odrzucona — jak w CI 4.12, gdy ścieżka dostała inny kodek):
+    /// sprawdzenie statystyk nadawcy to wykrywa w ~3 s i publikuje ścieżkę od nowa — Ola widzi obraz bez niczyjej pomocy.
+    /// </summary>
+    [VoiceFact]
+    public async Task NiewysylanaSciezkaPublikujeSieOdNowa()
+    {
+        var frames = Frames(Path.Combine(AppContext.BaseDirectory, "Dane", "ekran-320x180.h264"));
+        var cid = Random.Shared.NextInt64(100000, 999999);
+        await using var jan = new VoiceEngine();
+        await using var ola = new VoiceEngine();
+        await jan.ConnectAsync(Media(cid, "51", "Jan"), 64, true, false);
+        await ola.ConnectAsync(Media(cid, "52", "Ola"), 64, true, false);
+        var sink = await jan.StartEncodedScreenShare(320, 180, 15, false);
+        sink!.SimulateWrongCodec = true;
+        ola.Watch(51);
+        var fe = new FileEncoder(jan, sink, frames, "Niewysylana");
+        fe.Start();
+        long seen = 0, got = 0;
+        var ok = await Until(() => (got += Decoded(ola, 51, ref seen)) >= 15, 25000);
+        var diag = await jan.ScreenSendDiag();
+        await fe.StopAsync();
+        fe.Log($"Ola {got}, publikacje od nowa {fe.Republished}, nadawca: {diag}");
+        Assert.True(fe.Republished >= 1, "nie wykryto, że LiveKit nie wysyła obrazu");
+        Assert.True(ok, $"po publikacji od nowa Ola dalej nie widzi obrazu ({got} klatek; {diag})");
+        Assert.Equal("h264", (await jan.ScreenStats()) is { } st ? StreamProbe.Read(st, true)?.Codec : null);
+    }
+
+    /// <summary>
+    /// 6.10.1: widz oglądający transmisję, z której przez 4 s nie przyszła żadna klatka, subskrybuje ją od nowa (serwer prosi nadawcę
+    /// o klatkę kluczową) — i dalej normalnie ogląda, gdy obraz popłynie.
+    /// </summary>
+    [VoiceFact]
+    public async Task WidzBezObrazuSubskrybujeOdNowa()
+    {
+        var frames = Frames(Path.Combine(AppContext.BaseDirectory, "Dane", "ekran-320x180.h264"));
+        var cid = Random.Shared.NextInt64(100000, 999999);
+        await using var jan = new VoiceEngine();
+        await using var ola = new VoiceEngine();
+        await jan.ConnectAsync(Media(cid, "61", "Jan"), 64, true, false);
+        await ola.ConnectAsync(Media(cid, "62", "Ola"), 64, true, false);
+        var sink = await jan.StartEncodedScreenShare(320, 180, 15, false);
+        ola.Watch(61);
+        var retried = await Until(() => ola.ScreenRetries(61) >= 1, 12000); // nadawca jeszcze nic nie wysyła
+        var fe = new FileEncoder(jan, sink!, frames, "WidzBezObrazu");
+        fe.Start();
+        long seen = 0, got = 0;
+        var ok = await Until(() => (got += Decoded(ola, 61, ref seen)) >= 15, 20000);
+        await fe.StopAsync();
+        fe.Log($"odnowienia u Oli {ola.ScreenRetries(61)}, potem {got} klatek");
+        Assert.True(retried, "widz nie ponowił subskrypcji mimo braku obrazu");
+        Assert.True(ok, $"po ponownej subskrypcji Ola nie widzi obrazu ({got} klatek)");
+        Assert.InRange(ola.ScreenRetries(61), 1, VoiceEngine.MaxScreenRetries);
     }
 
     /// <summary>
@@ -554,42 +630,78 @@ public sealed class EncodedScreenTests
         var sink = await jan.StartEncodedScreenShare(320, 180, 15, false);
         Assert.NotNull(sink);
         ola.Watch(41); kuba.Watch(41);
-        var ps = new H264Params();
-        var rate = new EncoderRate(VoiceEngine.ScreenBitrate(320, 180, 15), 15);
-        long keyReq = 0, maxClear = 0; var i = 0;
-        using var cts = new CancellationTokenSource();
-        var t0 = Environment.TickCount64;
-        var feed = Task.Run(async () =>
-        {
-            long n = 0;
-            while (!cts.IsCancellationRequested)
-            {
-                var now = Environment.TickCount64;
-                var fb = sink!.TakeFeedback();
-                if (fb.Key) keyReq++;
-                if (rate.OnFeedback(fb.Key, fb.Bps, fb.Fps, now).Key) while (!H264AnnexB.HasIdr(frames[i % frames.Count])) i++;
-                var data = H264AnnexB.Prepare(frames[i % frames.Count], ps, out var k, out var clear);
-                i++;
-                if (data is not null) { sink.Push(data, 320, 180, k, (now - t0) * 1000); maxClear = Math.Max(maxClear, clear); }
-                n++;
-                var due = t0 + n * 66 - Environment.TickCount64;
-                if (due > 0) await Task.Delay((int)due);
-            }
-        });
+        var fe = new FileEncoder(jan, sink!, frames, "SzyfrowanaGotoweH264");
+        fe.Start();
         long seenO = 0, gotO = 0, seenA = 0, gotA = 0, seenK = 0, gotK = 0;
         var okO = await Until(() => (gotO += Decoded(ola, 41, ref seenO)) >= 15, 20000);
         await ania.ConnectAsync(Media(cid, "44", "Ania") with { E2ee = true }, 64, true, false, default, key);
         ania.Watch(41);
         var okA = await Until(() => (gotA += Decoded(ania, 41, ref seenA)) >= 10, 20000);
         await Until(() => (gotK += Decoded(kuba, 41, ref seenK)) > 0, 3000); // Kuba (zły klucz) przez ten czas nic
-        var dbg = $"\nJan: {jan.E2eeDebug()}\nOla: {ola.E2eeDebug()}\nKuba: {kuba.E2eeDebug()}";
-        cts.Cancel();
-        await feed;
+        var dbg = $"\nJan: {jan.E2eeDebug()}\nOla: {ola.E2eeDebug()}\nKuba: {kuba.E2eeDebug()}\nnadawca: {await jan.ScreenSendDiag()}";
+        await fe.StopAsync();
         await jan.StopScreenShare();
-        Assert.True(okO, $"Ola (dobry klucz) nie widzi szyfrowanego gotowego H.264: {gotO} klatek, przyjętych {sink!.Accepted}, stan {ola.CryptStateOf(41)}{dbg}");
-        Assert.True(okA, $"Ania (później, dobry klucz) nie widzi obrazu: {gotA} klatek, prośby o IDR {keyReq}, stan {ania.CryptStateOf(41)}{dbg}");
+        fe.Log($"Ola {gotO}, Ania {gotA}, Kuba (zły klucz) {gotK}, prośby o IDR {fe.KeyRequests}, IDR wysłane {fe.KeysSent}, publikacje od nowa {fe.Republished}");
+        Assert.True(okO, $"Ola (dobry klucz) nie widzi szyfrowanego gotowego H.264: {gotO} klatek, przyjętych {fe.Sink.Accepted}, publikacje od nowa {fe.Republished}, stan {ola.CryptStateOf(41)}{dbg}");
+        Assert.True(okA, $"Ania (później, dobry klucz) nie widzi obrazu: {gotA} klatek, prośby o IDR {fe.KeyRequests}, stan {ania.CryptStateOf(41)}{dbg}");
         Assert.Equal(0, gotK);
         Assert.NotEqual(LiveKit.Proto.EncryptionState.Ok, kuba.CryptStateOf(41));
-        Assert.InRange(maxClear, 1, 255);
+        Assert.InRange(fe.MaxClear, 1, 255);
     }
+}
+
+/// <summary>
+/// 6.10.1: „koder” z pliku zachowujący się jak ScreenShare w aplikacji: ramka co 66 ms, klatka kluczowa na prośbę LiveKit albo z planu
+/// (skok do najbliższej IDR), co 1 s sprawdzenie, czy LiveKit naprawdę wysyła (statystyki nadawcy) — jeśli nie, publikacja od nowa.
+/// Zdarzenia trafiają do pliku <see cref="LogPath"/> (CI wypisuje go po pętli prób).
+/// </summary>
+sealed class FileEncoder
+{
+    public static string LogPath => Path.Combine(Path.GetTempPath(), "gc-transmisja-zdarzenia.txt");
+    readonly VoiceEngine _v;
+    readonly List<byte[]> _frames;
+    readonly string _name;
+    readonly CancellationTokenSource _cts = new();
+    Task? _task;
+    public EncodedScreen Sink { get; private set; }
+    public long KeyRequests, Forced, KeysSent, Republished, MaxClear;
+    public ulong LastBps;
+
+    public FileEncoder(VoiceEngine v, EncodedScreen sink, List<byte[]> frames, string name) { _v = v; Sink = sink; _frames = frames; _name = name; }
+
+    public void Log(string m) { try { File.AppendAllText(LogPath, $"{DateTime.UtcNow:HH:mm:ss.fff} {_name}: {m}\n"); } catch { } }
+
+    public void Start() => _task = Task.Run(Run);
+
+    async Task Run()
+    {
+        var ps = new H264Params();
+        var rate = new EncoderRate(VoiceEngine.ScreenBitrate(320, 180, 15), 15);
+        var t0 = Environment.TickCount64; long n = 0, check = t0; var i = 0;
+        while (!_cts.IsCancellationRequested)
+        {
+            var now = Environment.TickCount64;
+            var fb = Sink.TakeFeedback();
+            if (fb.Key) KeyRequests++;
+            if (fb.Bps is { } b) LastBps = b;
+            if (rate.OnFeedback(fb.Key, fb.Bps, fb.Fps, now).Key) { Forced++; while (!H264AnnexB.HasIdr(_frames[i % _frames.Count])) i++; }
+            var data = H264AnnexB.Prepare(_frames[i % _frames.Count], ps, out var key, out var clear);
+            i++;
+            if (data is not null && Sink.Push(data, 320, 180, key, (now - t0) * 1000)) { if (key) KeysSent++; MaxClear = Math.Max(MaxClear, clear); }
+            if (now - check >= 1000)
+            {
+                check = now;
+                if (await _v.CheckEncodedScreen() is { } why)
+                {
+                    Log($"LiveKit nie wysyła ({why}; {await _v.ScreenSendDiag()}) — publikacja od nowa");
+                    if (Republished < 2 && await _v.RepublishEncodedScreen() is { } ns) { Sink = ns; Republished++; while (!H264AnnexB.HasIdr(_frames[i % _frames.Count])) i++; }
+                }
+            }
+            n++;
+            var due = t0 + n * 66 - Environment.TickCount64;
+            if (due > 0) await Task.Delay((int)due);
+        }
+    }
+
+    public async Task StopAsync() { _cts.Cancel(); if (_task is not null) await _task; }
 }

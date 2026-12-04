@@ -219,7 +219,7 @@ public static class ScreenEncoderChoice
     /// <summary>Powody drogi procesorem (pole „koderPowod” w raporcie transmisji).</summary>
     public const string ReasonSetting = "ustawienie", ReasonFailures = "karta-zawiodla",
         ReasonNoEncoder = "brak-kodera", ReasonInitFailed = "blad-startu", ReasonCrashed = "awaria", ReasonAuto = "auto",
-        ReasonLongHeader = "naglowek-za-dlugi";
+        ReasonLongHeader = "naglowek-za-dlugi", ReasonNotSending = "nie-wysyla";
 
     /// <summary>
     /// Przed transmisją: „Zawsze procesor” → procesor; karta zawiodła już <see cref="MaxFailures"/> razy (na tym komputerze w tej wersji) → procesor;
@@ -418,4 +418,59 @@ public static class GpuFailMemory
 
     /// <summary>Kolejna awaria: nowy licznik i wersja do zapisania.</summary>
     public static (int Count, string Version) Record(int stored, string? storedVersion, string version) => (Count(stored, storedVersion, version) + 1, version);
+}
+
+/// <summary>
+/// 6.10.1: czy LiveKit naprawdę wysyła gotowe H.264, które mu podajemy. Statystyki nadawcy (outbound-rtp): wynegocjowany kodek
+/// i liczba zakodowanych (przepuszczonych) ramek. Raz w CI ścieżka dostała inny kodek niż H.264 — każda ramka była odrzucana
+/// („frame codec does not match sender codec”), widzowie nie widzieli nic, a nadawca i strażnik kodera nie mieli o tym pojęcia.
+/// Werdykt: kodek inny niż H.264 albo ≥ <see cref="MinPushed"/> podanych ramek przez ≥ <see cref="WindowMs"/> ms bez żadnej zakodowanej
+/// (przed pierwszą zakodowaną — <see cref="StartWindowMs"/> ms: nowa ścieżka czeka na połączenie i przełączenie na przepuszczanie).
+/// Nieruchomy ekran (nic nie podajemy) to nie błąd.
+/// </summary>
+public sealed class EncodedSendCheck
+{
+    public const int WindowMs = 3000, StartWindowMs = 6000, MinPushed = 10;
+    public const string WrongCodec = "zly-kodek", NotSending = "nie-wysyla";
+    long _refT = -1, _refPushed, _refEncoded;
+    bool _encoded;
+
+    /// <summary>Nowa próbka. <paramref name="pushed"/> — ramki przyjęte przez EncodedVideoSource od początku tej publikacji.</summary>
+    public string? Add(long nowMs, long pushed, string? codec, long framesEncoded)
+    {
+        if (codec is { Length: > 0 } c && c != "h264") return $"{WrongCodec}:{c}";
+        if (_refT < 0 || framesEncoded > _refEncoded || pushed < _refPushed)
+        {
+            if (_refT >= 0 && framesEncoded > _refEncoded) _encoded = true;
+            _refT = nowMs; _refPushed = pushed; _refEncoded = framesEncoded;
+            return null;
+        }
+        return pushed - _refPushed >= MinPushed && nowMs - _refT >= (_encoded ? WindowMs : StartWindowMs) ? NotSending : null;
+    }
+
+    public void Reset() { _refT = -1; _encoded = false; }
+}
+
+/// <summary>
+/// 6.10.1: klatki kluczowe „na wszelki wypadek”: po publikacji (1 s i 2,5 s — widz, który subskrybował w trakcie negocjacji, nie czeka na
+/// prośbę) i po nowym widzu (od razu i po 1,5 s). Zwraca true, gdy czas na kolejną.
+/// </summary>
+public sealed class KeyframeSchedule
+{
+    readonly List<long> _due = [];
+    readonly object _lock = new();
+
+    public KeyframeSchedule(long publishedAtMs) { _due.Add(publishedAtMs + 1000); _due.Add(publishedAtMs + 2500); }
+
+    /// <summary>Nowy widz (subskrypcja ścieżki ekranu).</summary>
+    public void NewViewer(long nowMs) { lock (_lock) { _due.Add(nowMs); _due.Add(nowMs + 1500); } }
+
+    public bool Due(long nowMs)
+    {
+        lock (_lock)
+        {
+            var hit = _due.RemoveAll(t => t <= nowMs);
+            return hit > 0;
+        }
+    }
 }

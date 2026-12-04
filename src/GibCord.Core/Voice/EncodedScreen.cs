@@ -16,10 +16,19 @@ public sealed class EncodedScreen
     readonly object _lock = new();
     bool _closed;
 
-    internal EncodedScreen(VoiceEngine owner, EncodedVideoSource src, int width, int height)
+    internal EncodedScreen(VoiceEngine owner, EncodedVideoSource src, int width, int height, int fps)
     {
-        _owner = owner; _src = src; Width = width; Height = height;
+        _owner = owner; _src = src; Width = width; Height = height; Fps = fps;
+        Keys = new KeyframeSchedule(Environment.TickCount64);
     }
+
+    public int Fps { get; }
+    /// <summary>6.10.1: zaplanowane klatki kluczowe (po publikacji i po nowym widzu) — wchodzą do <see cref="TakeFeedback"/>.</summary>
+    internal KeyframeSchedule Keys { get; }
+    /// <summary>6.10.1: sprawdzanie, czy LiveKit naprawdę wysyła podawane ramki.</summary>
+    internal EncodedSendCheck Check { get; } = new();
+    /// <summary>Tylko testy: ramki idą jako VP8 do ścieżki H.264 — LiveKit odrzuca każdą („frame codec does not match sender codec”), jak w CI 4.12.</summary>
+    internal bool SimulateWrongCodec { get; set; }
 
     /// <summary>Rozmiar obrazu przy publikacji (ramki mogą potem mieć inny — po zmianie rozmiaru okna).</summary>
     public int Width { get; }
@@ -38,7 +47,7 @@ public sealed class EncodedScreen
             if (_closed || !_owner.IsCurrent(this)) return false;
             try
             {
-                var ok = _src.CaptureFrame(new EncodedVideoFrame(annexB, width, height, VideoCodec.H264,
+                var ok = _src.CaptureFrame(new EncodedVideoFrame(annexB, width, height, SimulateWrongCodec ? VideoCodec.Vp8 : VideoCodec.H264,
                     key ? EncodedFrameType.EncodedFrameKey : EncodedFrameType.EncodedFrameDelta, tsUs, null));
                 if (ok) { Accepted++; if (key) Keyframes++; } else Dropped++;
                 return ok;
@@ -48,18 +57,22 @@ public sealed class EncodedScreen
         }
     }
 
-    /// <summary>Podpowiedzi od ostatniego wywołania: prośba o klatkę kluczową, docelowa przepływność (b/s) i klatki na sekundę z oceny łącza.</summary>
+    /// <summary>
+    /// Podpowiedzi od ostatniego wywołania: prośba o klatkę kluczową (od LiveKit albo z planu: po publikacji, po nowym widzu),
+    /// docelowa przepływność (b/s) i klatki na sekundę z oceny łącza.
+    /// </summary>
     public (bool Key, ulong? Bps, double? Fps) TakeFeedback()
     {
+        var planned = Keys.Due(Environment.TickCount64);
         lock (_lock)
         {
             if (_closed) return default;
             try
             {
                 var f = _src.TakeFeedback();
-                return (f.KeyframeRequested, f.RateControl is { } rc ? (ulong)rc.TargetBitrateBps : null, f.RateControl is { } r2 ? r2.FramerateFps : null);
+                return (f.KeyframeRequested || planned, f.RateControl is { } rc ? (ulong)rc.TargetBitrateBps : null, f.RateControl is { } r2 ? r2.FramerateFps : null);
             }
-            catch { return default; }
+            catch { return (planned, null, null); }
         }
     }
 
