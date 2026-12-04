@@ -19,6 +19,8 @@
     <None Include="e2ee-node.mjs" CopyToOutputDirectory="PreserveNewest" />
     <!-- 6.8: próbka mowy do testu tłumienia szumów (LibriVox, domena publiczna; 16 kHz, 16 bit, mono) -->
     <None Include="Dane\mowa-16k.raw" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 6.10: 4 s obrazu 320×180 w H.264 Baseline (x264, AUD, SPS/PPS tylko na początku — jak koder, który ich nie powtarza) -->
+    <None Include="Dane\ekran-320x180.h264" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- 6.8: RNNoise do testów tłumienia szumów — Windows: native/rnnoise/buduj-rnnoise.ps1 (CI), Linux: native/rnnoise/buduj-rnnoise.sh -->
   <ItemGroup>

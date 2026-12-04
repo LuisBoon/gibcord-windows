@@ -69,6 +69,7 @@ public sealed class VoiceEngine : IAsyncDisposable
     bool _pttWasDown;
     // udostępnianie ekranu
     VideoSource? _screenSrc;
+    EncodedScreen? _screenEncoded; // 6.10: gotowe H.264 z karty graficznej (zamiast _screenSrc)
     LocalVideoTrack? _screenTrack;
     string? _screenSid;
     AudioSource? _screenAudioSrc;
@@ -232,6 +233,7 @@ public sealed class VoiceEngine : IAsyncDisposable
         try { cam?.Dispose(); } catch { }
         var src = _src; _src = null;
         var ss = _screenSrc; _screenSrc = null;
+        var se = _screenEncoded; _screenEncoded = null;
         var sas = _screenAudioSrc; _screenAudioSrc = null;
         while (_micQ.Reader.TryRead(out _)) { }
         if (room is not null)
@@ -241,6 +243,7 @@ public sealed class VoiceEngine : IAsyncDisposable
         }
         try { src?.Dispose(); } catch { }
         try { ss?.Dispose(); } catch { }
+        se?.Close();
         try { sas?.Dispose(); } catch { }
         if (_micPump is { } pump) { try { await pump.ConfigureAwait(false); } catch { } }
         _micPump = null;
@@ -787,48 +790,117 @@ public sealed class VoiceEngine : IAsyncDisposable
         try { return [.. await t.GetStatsAsync().ConfigureAwait(false)]; } catch { return null; }
     }
 
+    /// <summary>
+    /// Przepływność transmisji ekranu (maksimum) wg rozmiaru obrazu i klatek na sekundę — 6.6 (nowy serwer): jak w płatnych komunikatorach.
+    /// Ta sama dla drogi procesorem i kartą graficzną (6.10).
+    /// </summary>
+    public static uint ScreenBitrate(int width, int height, int fps) =>
+        (uint)(width * height >= 2560 * 1440 ? (fps > 30 ? 12_000_000 : 9_000_000) : width * height >= 1920 * 1080 ? (fps > 30 ? 8_000_000 : 6_000_000) : (fps > 30 ? 4_500_000 : 3_000_000));
+
     /// <summary>Zaczyna transmisję: zwraca funkcję, do której okno podaje klatki BGRA (szer., wys.).</summary>
     public async Task<Action<byte[], int, int>?> StartScreenShare(int width, int height, int fps, bool withAudio)
     {
         var room = _room;
         if (room?.LocalParticipant is not { } lp) return null;
         await StopScreenShare().ConfigureAwait(false);
+        await PublishCpuScreen(lp, width, height, fps).ConfigureAwait(false);
+        if (withAudio) await PublishScreenAudio(lp).ConfigureAwait(false);
+        Raise();
+        return CpuScreenPush();
+    }
+
+    /// <summary>
+    /// 6.10: transmisja z GOTOWYM H.264 — koduje karta graficzna w oknie (Media Foundation), tu tylko publikacja (EncodedVideoSource,
+    /// jedna warstwa, bez simulcastu). Zwraca obiekt, któremu okno podaje ramki i od którego bierze prośby o klatkę kluczową i przepływność.
+    /// W rozmowie szyfrowanej NIE wolno (Livekit.Rtc.Dotnet 0.1.8: gotowe H.264 + E2EE nie daje się odszyfrować) — wyjątek, okno zostaje przy procesorze.
+    /// </summary>
+    public async Task<EncodedScreen?> StartEncodedScreenShare(int width, int height, int fps, bool withAudio)
+    {
+        var room = _room;
+        if (room?.LocalParticipant is not { } lp) return null;
+        if (_e2ee is not null) throw new InvalidOperationException("rozmowa szyfrowana — gotowe H.264 tylko bez szyfrowania");
+        await StopScreenShare().ConfigureAwait(false);
+        var src = new EncodedVideoSource(width, height);
+        var enc = new EncodedScreen(this, src, width, height);
+        try
+        {
+            var track = LocalVideoTrack.Create("screen", src);
+            var pub = await lp.PublishTrackAsync(track, new TrackPublishOptions
+            {
+                Source = TrackSource.SourceScreenshare, Simulcast = false, VideoCodec = VideoCodec.H264,
+                VideoEncoder = VideoEncoderBackend.EncoderBackendPreEncoded,
+                VideoEncoding = new VideoEncodingOptions { MaxBitrate = ScreenBitrate(width, height, fps), MaxFramerate = (uint)fps },
+            }).ConfigureAwait(false);
+            _screenEncoded = enc; _screenTrack = track; _screenSid = pub.Sid;
+        }
+        catch { enc.Close(); throw; }
+        ScreenFps = fps; ScreenHeight = height;
+        if (withAudio) await PublishScreenAudio(lp).ConfigureAwait(false);
+        Raise();
+        return enc;
+    }
+
+    /// <summary>Ta ramka gotowego H.264 należy jeszcze do bieżącej transmisji (nie po zatrzymaniu, rozłączeniu ani przejściu na procesor).</summary>
+    internal bool IsCurrent(EncodedScreen e) => ReferenceEquals(_screenEncoded, e);
+
+    /// <summary>
+    /// 6.10: koder karty zawiódł w trakcie (reset sterownika, przełączenie karty) albo rozmowa stała się szyfrowana — ta sama transmisja
+    /// idzie dalej procesorem: nowa ścieżka obrazu (dzisiejsza droga, OpenH264), dźwięk ekranu zostaje. Zwraca funkcję na klatki BGRA.
+    /// </summary>
+    public async Task<Action<byte[], int, int>?> ScreenToCpu(int width, int height, int fps)
+    {
+        if (_room?.LocalParticipant is not { } lp) return null;
+        var sid = _screenSid; var enc = _screenEncoded; var src = _screenSrc;
+        _screenEncoded = null; _screenSrc = null; _screenTrack = null; _screenSid = null;
+        enc?.Close();
+        if (sid is not null) { try { await lp.UnpublishTrackAsync(sid).ConfigureAwait(false); } catch { } }
+        try { src?.Dispose(); } catch { }
+        await PublishCpuScreen(lp, width, height, fps).ConfigureAwait(false);
+        Raise();
+        return CpuScreenPush();
+    }
+
+    async Task PublishCpuScreen(LocalParticipant lp, int width, int height, int fps)
+    {
         var src = new VideoSource(width, height, isScreencast: true);
         var track = LocalVideoTrack.Create("screen", src);
-        // 6.6 (nowy serwer): przepływność jak w płatnych komunikatorach.
         // 6.9.2: BEZ simulcastu — biblioteka LiveKit dla .NET (0.1.8) koduje obraz tylko procesorem (OpenH264, bez NVENC/AMF/Media Foundation),
         // a dwie warstwy naraz (np. 1080p + 720p w 60 kl/s) zatykały komputer nadającego („tnie cały komp”), przez co obraz tnął się też u oglądających.
-        // Jedna warstwa = połowa pracy. Warstwy wrócą razem z kodowaniem kartą graficzną.
-        var br = (uint)(width * height >= 2560 * 1440 ? (fps > 30 ? 12_000_000 : 9_000_000) : width * height >= 1920 * 1080 ? (fps > 30 ? 8_000_000 : 6_000_000) : (fps > 30 ? 4_500_000 : 3_000_000));
-        var pub = await lp.PublishTrackAsync(track, new TrackPublishOptions
+        // Jedna warstwa = połowa pracy. 6.10: kartą graficzną koduje okno (StartEncodedScreenShare); ta droga zostaje jako zapas.
+        try
         {
-            Source = TrackSource.SourceScreenshare, Simulcast = false, VideoCodec = VideoCodec.H264,
-            VideoEncoding = new VideoEncodingOptions { MaxBitrate = br, MaxFramerate = (uint)fps },
-        }).ConfigureAwait(false);
-        _screenSrc = src; _screenTrack = track; _screenSid = pub.Sid;
-        ScreenFps = fps; ScreenHeight = height;
-        if (withAudio)
-        {
-            try
+            var pub = await lp.PublishTrackAsync(track, new TrackPublishOptions
             {
-                _screenAudioSrc = new AudioSource(Rate, 2, 200);
-                _screenAudioTrack = LocalAudioTrack.Create("screen-audio", _screenAudioSrc);
-                var ap = await lp.PublishTrackAsync(_screenAudioTrack, new TrackPublishOptions
-                {
-                    Source = TrackSource.SourceScreenshareAudio, Dtx = false, Red = false,
-                    AudioEncoding = new AudioEncodingOptions { MaxBitrate = 128_000 },
-                }).ConfigureAwait(false);
-                _screenAudioSid = ap.Sid;
-            }
-            catch { _screenAudioSrc = null; _screenAudioTrack = null; }
+                Source = TrackSource.SourceScreenshare, Simulcast = false, VideoCodec = VideoCodec.H264,
+                VideoEncoding = new VideoEncodingOptions { MaxBitrate = ScreenBitrate(width, height, fps), MaxFramerate = (uint)fps },
+            }).ConfigureAwait(false);
+            _screenSrc = src; _screenTrack = track; _screenSid = pub.Sid;
         }
-        Raise();
-        return (bgra, w, h) =>
+        catch { try { src.Dispose(); } catch { } throw; }
+        ScreenFps = fps; ScreenHeight = height;
+    }
+
+    Action<byte[], int, int> CpuScreenPush() => (bgra, w, h) =>
+    {
+        var s = _screenSrc;
+        if (s is null) return;
+        try { s.CaptureFrame(new VideoFrame(w, h, VideoBufferType.Bgra, bgra)); } catch { }
+    };
+
+    async Task PublishScreenAudio(LocalParticipant lp)
+    {
+        try
         {
-            var s = _screenSrc;
-            if (s is null) return;
-            try { s.CaptureFrame(new VideoFrame(w, h, VideoBufferType.Bgra, bgra)); } catch { }
-        };
+            _screenAudioSrc = new AudioSource(Rate, 2, 200);
+            _screenAudioTrack = LocalAudioTrack.Create("screen-audio", _screenAudioSrc);
+            var ap = await lp.PublishTrackAsync(_screenAudioTrack, new TrackPublishOptions
+            {
+                Source = TrackSource.SourceScreenshareAudio, Dtx = false, Red = false,
+                AudioEncoding = new AudioEncodingOptions { MaxBitrate = 128_000 },
+            }).ConfigureAwait(false);
+            _screenAudioSid = ap.Sid;
+        }
+        catch { _screenAudioSrc = null; _screenAudioTrack = null; }
     }
 
     /// <summary>Dźwięk z ekranu (stereo przeplatane, 48 kHz, 10 ms = 960 próbek).</summary>
@@ -884,14 +956,15 @@ public sealed class VoiceEngine : IAsyncDisposable
     {
         var lp = _room?.LocalParticipant;
         var sid = _screenSid; var asid = _screenAudioSid;
-        var src = _screenSrc; var asrc = _screenAudioSrc;
-        _screenSrc = null; _screenTrack = null; _screenSid = null;
+        var src = _screenSrc; var asrc = _screenAudioSrc; var enc = _screenEncoded;
+        _screenSrc = null; _screenEncoded = null; _screenTrack = null; _screenSid = null;
         _screenAudioSrc = null; _screenAudioTrack = null; _screenAudioSid = null;
         if (lp is not null)
         {
             if (sid is not null) { try { await lp.UnpublishTrackAsync(sid).ConfigureAwait(false); } catch { } }
             if (asid is not null) { try { await lp.UnpublishTrackAsync(asid).ConfigureAwait(false); } catch { } }
         }
+        enc?.Close();
         try { src?.Dispose(); } catch { }
         try { asrc?.Dispose(); } catch { }
         Raise();
