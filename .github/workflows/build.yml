@@ -254,7 +254,8 @@ jobs:
             if (-not $p2.WaitForExit(60000)) { $p2.Kill() }
             $raport = Get-Content $log -Encoding utf8 | Where-Object { $_ -match 'Raport awarii \(próba' } | Select-Object -Last 1
             Write-Host "raport: $raport"
-            if (-not ($raport -and $raport -match $t.oczekuj -and $raport -match '"transmisja":true' -or ($t.n -eq 'dotnet' -and $raport -match $t.oczekuj))) { $zle += "$($t.n): brak raportu z „$($t.oczekuj)”" }
+            $dobry = $raport -and ($raport -match $t.oczekuj) -and (($t.n -eq 'dotnet') -or ($raport -match '"transmisja":true'))
+            if (-not $dobry) { $zle += ('{0}: brak raportu z {1}' -f $t.n, $t.oczekuj) }
             Add-Content -Path $log -Value "---- koniec próby $($t.n) ----" -Encoding utf8
           }
           Write-Host '--- dziennik (awarie) ---'
