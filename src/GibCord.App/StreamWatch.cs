@@ -104,6 +104,7 @@ static class StreamWatch
         if (e.Vendor is { Length: > 0 }) d["karta"] = e.Vendor;
         if (e.Adapter is { Length: > 0 }) d["kartaNazwa"] = e.Adapter.Length > 80 ? e.Adapter[..80] : e.Adapter;
         if (ScreenShare.GpuFailures is > 0 and var n) d["kartaAwarie"] = n;
+        if (sc?.Republishes is > 0 and var rp) d["odnowieniaNadawcy"] = rp; // 6.10.1: ścieżka obrazu publikowana od nowa, bo LiveKit jej nie wysyłał
         return d;
     }
 
@@ -112,7 +113,11 @@ static class StreamWatch
         if (d is null) return;
         // tryb pokazowy (CI): bez serwera — raport tylko do dziennika (próba transmisji sprawdza pola koder / koderPowod)
         if (Options.Demo) { if (Program.Args.Contains("--transmisja-test")) App.Log("Raport transmisji: " + System.Text.Json.JsonSerializer.Serialize(d)); return; }
-        if (d.TryGetValue("peer", out var pe) && pe is long pu) d["layer"] = c.Voice.ScreenLayer(pu); // 6.6.2: zamówiona warstwa (mały podgląd ≠ cięcie)
+        if (d.TryGetValue("peer", out var pe) && pe is long pu)
+        {
+            d["layer"] = c.Voice.ScreenLayer(pu); // 6.6.2: zamówiona warstwa (mały podgląd ≠ cięcie)
+            if (c.Voice.ScreenRetries(pu) is > 0 and var ro) d["odnowienia"] = ro; // 6.10.1: subskrypcja od nowa, bo 4 s nie było obrazu
+        }
         _ = Task.Run(async () => { try { await c.Api.PostJson("diag/stream", d).ConfigureAwait(false); } catch { } });
     }
 

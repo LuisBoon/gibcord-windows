@@ -8,6 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="GibCord.Core.Tests" />
+    <!-- 6.10.1: próba CI w aplikacji (transmisja-test, nie-wysyla) symuluje ścieżkę, której LiveKit nie wysyła -->
+    <InternalsVisibleTo Include="GibCord" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Livekit.Rtc.Dotnet" Version="0.1.8" />

@@ -75,6 +75,37 @@ jobs:
           GC_LK_SECRET: secret
           GC_RNNOISE: '1' # 6.8: brak rnnoise.dll w testach = błąd
 
+      # 6.10.1: stabilność gotowego H.264 (raz w wydaniu 6.10.0 widz nie dostał obrazu) — próby na żywo 10 razy pod rząd, razem z testami
+      # głosu (jak w zwykłym przebiegu: kilka pokoi naraz). Tylko przy ręcznym uruchomieniu; push i tag mają jeden przebieg wyżej.
+      - name: Gotowe H.264 — 10 przebiegów na żywo
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem lk -Recurse -Filter livekit-server.exe | Select-Object -First 1
+          $lk = Start-Process -FilePath $exe.FullName -ArgumentList '--dev','--bind','127.0.0.1' -RedirectStandardOutput lk-out-petla.txt -RedirectStandardError lk-err-petla.txt -PassThru
+          for ($i = 0; $i -lt 30; $i++) { try { Invoke-WebRequest http://127.0.0.1:7880 -UseBasicParsing -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep 1 } }
+          $zdarzenia = Join-Path ([System.IO.Path]::GetTempPath()) 'gc-transmisja-zdarzenia.txt'
+          Remove-Item $zdarzenia -ErrorAction SilentlyContinue
+          $ok = 0
+          for ($n = 1; $n -le 10; $n++) {
+            $out = dotnet test tests/GibCord.Core.Tests -c Release --no-build --filter "FullyQualifiedName~EncodedScreenTests|FullyQualifiedName~VoiceTests" --logger "console;verbosity=normal" 2>&1
+            $kod = $LASTEXITCODE
+            if ($kod -eq 0) { $ok++ } else { $out | Select-String -Pattern 'Failed |nie widzi|nadawca|does not match' | Select-Object -First 12 | ForEach-Object { Write-Host $_.Line } }
+            Write-Host ("Przebieg {0}: {1} — {2}" -f $n, $(if ($kod -eq 0) { 'zaliczony' } else { "NIEZALICZONY (kod $kod)" }), (($out | Select-String -Pattern 'Passed!|Failed!' | Select-Object -First 1).Line))
+            Write-Host ("  odrzucone ramki (frame codec does not match): {0}" -f (($out | Select-String -Pattern 'does not match sender codec').Count))
+          }
+          Write-Host "Zaliczone: $ok/10"
+          if (Test-Path $zdarzenia) { Write-Host ("Ścieżki z innym kodekiem niż H.264 (naprawione publikacją od nowa): {0}" -f (Select-String -Path $zdarzenia -Pattern 'wynegocjowana jako|zly-kodek').Count) }
+          Write-Host '--- zdarzenia prób (publikacje od nowa, liczniki) ---'
+          if (Test-Path $zdarzenia) { Get-Content $zdarzenia }
+          Stop-Process -Id $lk.Id -Force -ErrorAction SilentlyContinue
+          if ($ok -ne 10) { Get-Content lk-err-petla.txt | Select-String -Pattern 'VP8|vp8|codec' | Select-Object -Last 20 | ForEach-Object { Write-Host $_.Line }; throw "Gotowe H.264: zaliczone $ok/10" }
+        env:
+          GC_LK_URL: ws://127.0.0.1:7880
+          GC_LK_KEY: devkey
+          GC_LK_SECRET: secret
+
       - name: Aplikacja (publikacja)
         run: dotnet publish src/GibCord.App -c Release -r win-x64 -p:Platform=x64 --self-contained -o publish -p:Version=${{ steps.ver.outputs.version }} -p:PublishReadyToRun=true
 
@@ -210,6 +241,7 @@ jobs:
             @{ n = 'zawsze procesor'; a = @('--koder', 'cpu') },
             @{ n = 'karta: programowy koder Microsoftu'; a = @('--koder', 'programowy') },
             @{ n = 'karta: rozmowa szyfrowana (E2EE)'; a = @('--koder', 'programowy', '--e2ee') },
+            @{ n = 'karta: LiveKit nie wysyła (publikacja od nowa)'; a = @('--koder', 'programowy', '--nie-wysyla') },
             @{ n = 'karta: awaria w trakcie'; a = @('--koder', 'programowy', '--awaria-po', '20') },
             @{ n = 'karta: zawieszenie w trakcie (strażnik)'; a = @('--koder', 'programowy', '--zawies-po', '20') }
           )

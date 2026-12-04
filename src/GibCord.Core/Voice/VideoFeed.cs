@@ -23,6 +23,8 @@ public sealed class VideoFeed
     public long UserId { get; init; }
     public bool Screen { get; init; }
     public string TrackSid { get; init; } = "";
+    /// <summary>6.10.1: kiedy zasubskrybowano (oglądana transmisja bez żadnej klatki przez 4 s → subskrypcja od nowa).</summary>
+    public long SubscribedAt { get; init; } = Environment.TickCount64;
     /// <summary>Ścieżka z biblioteki (statystyki dla czujnika cięcia).</summary>
     internal LiveKit.Rtc.Track? Source { get; init; }
     public int Width { get { lock (_lock) return _frame?.Width ?? 0; } }
