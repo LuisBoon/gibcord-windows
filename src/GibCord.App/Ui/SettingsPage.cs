@@ -1,4 +1,5 @@
 using GibCord.Core;
+using GibCord.Core.Voice;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -738,7 +739,35 @@ public sealed partial class SettingsPage : Grid
             U.Primary("Otwórz ustawienia głosu", () => VoiceSettings.Show(_sh), 40).With(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Width = 260; })));
         var p = App.Prefs;
         _body.Add(Card(Label("Dźwięki"), Toggle("Dźwięki rozmów (wejście, wyjście, wyciszenie)", p.Sounds, v => { p.Sounds = v; p.Save(); })));
+        _body.Add(StreamEncoderCard(p)); // 6.10
         if (_sh.C.Feature("entranceSounds")) _body.Add(EntranceCard()); // 6.9.1
+    }
+
+    /// <summary>6.10: czym kodować transmisję ekranu — karta graficzna (domyślnie, z zapasem procesorem) albo zawsze procesor.</summary>
+    FrameworkElement StreamEncoderCard(Prefs p)
+    {
+        var mode = new RadioField { Header = U.T("Kodowanie transmisji", 13.5, U.Semi) };
+        foreach (var label in new[] { "Automatycznie (karta graficzna)", "Zawsze procesor" }) mode.Items.Add(label);
+        mode.SelectedIndex = ScreenEncoderChoice.Normalize(p.StreamEncoder) == ScreenEncoderChoice.Cpu ? 1 : 0;
+        mode.SelectionChanged += (_, _) => { p.StreamEncoder = mode.SelectedIndex == 1 ? ScreenEncoderChoice.Cpu : ScreenEncoderChoice.Auto; p.Save(); };
+        var items = new List<UIElement?> { Label("Transmisja ekranu"), mode,
+            U.T("Karta graficzna koduje obraz bez obciążania procesora — gra i transmisja chodzą płynniej. Gdy karta nie da rady albo rozmowa jest szyfrowana, GibCord sam przechodzi na procesor. Zmiana działa od następnej transmisji.", 11.5, null, Theme.Mu2, wrap: true) };
+        if (_sh.W.Screen is { Encoder: { } e } sc)
+            items.Add(U.T($"{(sc.Active ? "Teraz" : "Ostatnio")}: {e.Label}{(e.Gpu ? (e.Impl is { } i ? " — " + i.Replace("MF: ", "") : "") : " — " + StreamEncoderInfo.ReasonText(e.Reason))}", 12, U.Semi, e.Gpu ? Theme.Green : Theme.Mu, wrap: true));
+        if (ScreenShare.GpuFailures >= ScreenEncoderChoice.MaxFailures && ScreenEncoderChoice.Normalize(p.StreamEncoder) == ScreenEncoderChoice.Auto)
+        {
+            var warn = U.T("Karta graficzna dwa razy przestała kodować transmisję na tym komputerze, więc do następnej wersji GibCorda koduje procesor.", 12, null, Theme.Mu, wrap: true);
+            Button? again = null;
+            again = U.Ghost("Spróbuj znowu kartą graficzną", () =>
+            {
+                p.StreamGpuFailures = 0; p.StreamGpuFailReason = ""; p.Save();
+                App.Log("Transmisja: licznik awarii karty wyzerowany w ustawieniach");
+                warn.Text = "Następna transmisja spróbuje karty graficznej.";
+                if (again is not null) again.Visibility = Visibility.Collapsed;
+            }, 34).With(b => b.HorizontalAlignment = HorizontalAlignment.Left);
+            items.Add(warn); items.Add(again);
+        }
+        return Card([.. items]);
     }
 
     void Notify()

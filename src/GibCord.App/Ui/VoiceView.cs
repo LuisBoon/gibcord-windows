@@ -123,7 +123,7 @@ static class VoiceUi
                 panel.Add(Row("Transmisje do", ch.MaxStream ?? "1080p"));
             }
             panel.Add(Row("Osób w rozmowie", (sh.S.Voice.GetValueOrDefault(c.VoiceChannelId)?.Count ?? 0).ToString()));
-            if (c.Voice.ScreenSharing) panel.Add(Row("Nadajesz ekran", App.Prefs.StreamQuality + " · " + App.Prefs.StreamFps + " kl/s" + (sh.W.Screen?.AudioActive == true ? " · z dźwiękiem" : ""), Theme.Red));
+            if (c.Voice.ScreenSharing) panel.Add(Row("Nadajesz ekran", App.Prefs.StreamQuality + " · " + App.Prefs.StreamFps + " kl/s" + (sh.W.Screen?.AudioActive == true ? " · z dźwiękiem" : "") + (sh.W.Screen?.Encoder is { } enc ? " · " + enc.Label : ""), Theme.Red));
             panel.Add(U.T(c.CallEncrypted(c.VoiceChannelId)
                 ? "Głos idzie przez serwer GibCorda (LiveKit), szyfrowany od końca do końca — serwer go nie słyszy."
                 : "Głos idzie przez serwer GibCorda (LiveKit), szyfrowany w drodze.", 11, null, Theme.Mu2, wrap: true));
