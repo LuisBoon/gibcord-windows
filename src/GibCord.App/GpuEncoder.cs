@@ -661,25 +661,9 @@ sealed unsafe class GpuEncoder : IDisposable
                     var slot = _slot; _slot = (_slot + 1) % Slots;
                     lock (_d.Gate) Convert(src, (int)sd.Width, (int)sd.Height, cw, ch, slot);
                     buf = D3DInput ? SurfaceBuffer(slot) : ToMemory(slot);
+                    _lastSlot = slot;
                 }
-                if (forceKey) Set(typeof(CODECAPI_AVEncVideoForceKeyFrame).GUID, U4(1), "klatka kluczowa");
-                var sample = MakeSample(buf, time100ns);
-                if (Async)
-                {
-                    if (_needInput > 0) { _needInput--; Input(sample); sample->Release(); }
-                    else { if (_pending is not null) _pending->Release(); _pending = sample; } // koder jeszcze nie prosi — czeka najnowsza
-                }
-                else
-                {
-                    try
-                    {
-                        var hr = _mft->ProcessInput(_inId, sample, 0);
-                        if (hr == Mf.NotAccepting) { DrainSync(); hr = _mft->ProcessInput(_inId, sample, 0); }
-                        Com.Check(hr, "koder nie przyjął klatki");
-                    }
-                    finally { sample->Release(); }
-                }
-                Interlocked.Increment(ref _frames);
+                Submit(buf, time100ns, forceKey);
             }
             if (!Async) DrainSync();
         }
@@ -689,6 +673,68 @@ sealed unsafe class GpuEncoder : IDisposable
             if (unk != IntPtr.Zero) Marshal.Release(unk);
         }
     }
+
+    /// <summary>
+    /// 6.10.1: ostatni obraz jeszcze raz (nieruchomy ekran: Windows nie przysyła nowych klatek). Spóźniony widz dostaje klatkę kluczową
+    /// od razu, a nie dopiero przy ruchu na ekranie; raz na sekundę „odświeżenie” (prawie zerowa ramka). False = nie ma jeszcze obrazu.
+    /// </summary>
+    public bool Repeat(long time100ns, bool forceKey)
+    {
+        if (Failure is { } f) throw f;
+        lock (_gate)
+        {
+            if (_disposed || _stop) return false;
+            IMFMediaBuffer* buf;
+            if (_d.NoVideo)
+            {
+                if (_lastCpu is null) return false;
+                buf = null;
+                Com.Check(PInvoke.MFCreateMemoryBuffer((uint)_lastCpu.Length, &buf), "MFCreateMemoryBuffer");
+                byte* dst = null; uint max = 0, cur = 0;
+                buf->Lock(&dst, &max, &cur);
+                try { _lastCpu.AsSpan().CopyTo(new Span<byte>(dst, _lastCpu.Length)); }
+                finally { buf->Unlock(); }
+                buf->SetCurrentLength((uint)_lastCpu.Length);
+            }
+            else
+            {
+                if (_lastSlot < 0) return false;
+                buf = D3DInput ? SurfaceBuffer(_lastSlot) : ToMemory(_lastSlot);
+            }
+            Submit(buf, time100ns, forceKey);
+        }
+        if (!Async) DrainSync();
+        return true;
+    }
+
+    /// <summary>Próbka do kodera (pod blokadą): asynchroniczny — gdy prosi, inaczej czeka najnowsza; synchroniczny — od razu.</summary>
+    void Submit(IMFMediaBuffer* buf, long time100ns, bool forceKey)
+    {
+        if (forceKey) Set(typeof(CODECAPI_AVEncVideoForceKeyFrame).GUID, U4(1), "klatka kluczowa");
+        var sample = MakeSample(buf, time100ns);
+        if (Async)
+        {
+            if (_needInput > 0) { _needInput--; Input(sample); sample->Release(); }
+            else { if (_pending is not null) _pending->Release(); _pending = sample; } // koder jeszcze nie prosi — czeka najnowsza
+        }
+        else
+        {
+            try
+            {
+                var hr = _mft->ProcessInput(_inId, sample, 0);
+                if (hr == Mf.NotAccepting) { DrainSync(); hr = _mft->ProcessInput(_inId, sample, 0); }
+                Com.Check(hr, "koder nie przyjął klatki");
+            }
+            finally { sample->Release(); }
+        }
+        Interlocked.Increment(ref _frames);
+    }
+
+    int _lastSlot = -1;
+    byte[]? _lastCpu;
+
+    /// <summary>Czas „teraz” w tej samej skali co SystemRelativeTime klatek Windows.Graphics.Capture (licznik QPC, jednostki 100 ns).</summary>
+    public static long Now100ns() => (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (10_000_000.0 / System.Diagnostics.Stopwatch.Frequency));
 
     void Convert(ID3D11Texture2D* src, int texW, int texH, int cw, int ch, int slot)
     {
@@ -817,7 +863,12 @@ sealed unsafe class GpuEncoder : IDisposable
                         }
                     }
                 }
-                finally { buf->Unlock(); }
+                finally
+                {
+                    if (_lastCpu is null || _lastCpu.Length != size) _lastCpu = new byte[size];
+                    new ReadOnlySpan<byte>(dst, (int)size).CopyTo(_lastCpu); // do powtórki przy nieruchomym ekranie
+                    buf->Unlock();
+                }
             }
             finally { _d.Context->Unmap((ID3D11Resource*)_cpuStaging, 0); }
         }

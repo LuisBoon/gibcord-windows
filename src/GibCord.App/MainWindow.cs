@@ -140,7 +140,8 @@ public sealed class MainWindow : Window
         int.TryParse(Options.Arg("--awaria-po"), out var failAfter);
         int.TryParse(Options.Arg("--zawies-po"), out var stallAfter);
         var expectFallback = failAfter > 0 || stallAfter > 0;
-        var e2ee = Program.Args.Contains("--e2ee"); // rozmowa szyfrowana: Jan, Ola i Ewa z kluczem rozmowy, Kuba z innym (ma nic nie zobaczyć)
+        var e2ee = Program.Args.Contains("--e2ee");
+        var notSending = Program.Args.Contains("--nie-wysyla"); // 6.10.1: LiveKit odrzuca ramki — ścieżka ma się sama opublikować od nowa // rozmowa szyfrowana: Jan, Ola i Ewa z kluczem rozmowy, Kuba z innym (ma nic nie zobaczyć)
         var callKey = e2ee ? new Core.E2ee.E2eeKey(Core.E2ee.E2eeCrypto.NewCallKey(), 0) : null;
         DispatcherQueueTimer? anim = null;
         Core.Voice.VoiceEngine? ola = null, ewa = null, kuba = null;
@@ -151,6 +152,7 @@ public sealed class MainWindow : Window
             var key = Environment.GetEnvironmentVariable("GC_LK_KEY") ?? "devkey";
             var secret = Environment.GetEnvironmentVariable("GC_LK_SECRET") ?? "secret";
             ScreenShare.TestEncoder = mode;
+            ScreenShare.TestNotSending = notSending;
             GpuEncoder.TestFailAfter = 0; GpuEncoder.TestStallAfter = 0; // awaria / zawieszenie uzbrajane po sprawdzeniu widzów (niżej)
             App.Prefs.StreamEncoder = mode == "cpu" ? "cpu" : "auto";
             App.Prefs.StreamGpuFailures = 0;
@@ -219,6 +221,11 @@ public sealed class MainWindow : Window
             var sample = stats is null ? null : Core.Voice.StreamProbe.Read(stats, true);
             Log($"Ola: {olaFrames} klatek, Ewa (później): {ewaFrames} klatek, LiveKit: {sample?.Impl} {sample?.W}×{sample?.H}, {Screen.GpuStats()}");
             var ok = olaFrames >= 40 && ewaFrames >= 15;
+            if (notSending)
+            {
+                Log($"ścieżka, której LiveKit nie wysyłał: publikacje od nowa {Screen.Republishes}, nadawca teraz: {await Client.Voice.ScreenSendDiag()}");
+                if (Screen.Republishes < 1) { Log("BŁĄD: nie wykryto, że LiveKit nie wysyła obrazu"); ok = false; }
+            }
             if (e2ee)
             {
                 var kubaFrames = await Frames(kuba!, 51, 1, 3000);
@@ -250,7 +257,7 @@ public sealed class MainWindow : Window
             if (mode == "auto") Log(first?.Gpu == true ? "UWAGA: na tej maszynie jest sprzętowy koder H.264 — koduje karta" : $"zapas procesorem działa ({first?.Reason})");
             if (wantGpu && !expectFallback && sample?.Impl != "LiveKit pre-encoded passthrough") { Log("BŁĄD: LiveKit nie dostaje gotowego H.264"); ok = false; }
             await Task.Delay(2500); // raport czujnika transmisji (co 2 s) do dziennika
-            Log((ok ? "OK" : "BŁĄD") + $" (tryb {mode}{(e2ee ? ", szyfrowana" : "")}{(failAfter > 0 ? $", awaria po {failAfter}" : "")}{(stallAfter > 0 ? $", zawieszenie po {stallAfter}" : "")}, koniec: {final?.Path})");
+            Log((ok ? "OK" : "BŁĄD") + $" (tryb {mode}{(e2ee ? ", szyfrowana" : "")}{(notSending ? ", nie wysyła" : "")}{(failAfter > 0 ? $", awaria po {failAfter}" : "")}{(stallAfter > 0 ? $", zawieszenie po {stallAfter}" : "")}, koniec: {final?.Path})");
             code = ok ? 0 : 3;
         }
         catch (Exception ex) { Log("BŁĄD " + ex); }
