@@ -440,7 +440,25 @@ sealed class VideoView : UserControl
         Resize();
         ShowBar(true);
         if (!_loaded) Pause(); // czat zmienił się pod spodem — film wraca tam, gdzie go nie widać
-        else FocusSelf(FocusState.Programmatic);
+        else { FocusSelf(FocusState.Programmatic); BringBack(); }
+    }
+
+    /// <summary>
+    /// Po wyjściu z pełnego ekranu okno wraca do poprzedniego rozmiaru, a czat (rozciągnięty na chwilę na cały ekran) zostaje
+    /// przewinięty gdzie indziej — film z paskiem ma być znów cały widoczny. Kilka prób, bo okno zmienia rozmiar z opóźnieniem.
+    /// </summary>
+    async void BringBack()
+    {
+        try
+        {
+            foreach (var ms in new[] { 60, 250, 500 })
+            {
+                await Task.Delay(ms);
+                if (_isFull || !_loaded) return;
+                (Parent as FrameworkElement ?? this).StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            }
+        }
+        catch (Exception ex) { App.Log("Film (powrót z pełnego ekranu): " + ex.Message); }
     }
 
     /// <summary>Rozmiary paska: w czacie jak na makiecie, na pełnym ekranie większe.</summary>
