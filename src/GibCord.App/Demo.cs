@@ -62,6 +62,7 @@ public static class Demo
         var last = poziomy ? Msg(1032, Ogolne, KubaId, "a tu wczorajszy mecz", now - 8000).With(m => m.Attachments = [poz]) : Msg(1032, Ogolne, OlaId, "nagrałam nam rolkę 😄", now - 8000).With(m => m.Attachments = [pion]);
         w.Add(first);
         w.Add(last);
+        c.Store.Reads[Ogolne] = last.Id; // przeczytane — bez paska „nowe wiadomości” nad filmami
         MediaViews.DemoFocus = poziomy ? 902 : 901;
         if (Options.Arg("--film-dir") is { } dir && Directory.Exists(dir))
         {

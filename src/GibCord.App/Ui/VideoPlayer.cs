@@ -645,6 +645,11 @@ sealed class VideoView : UserControl
     internal void DemoPause() => Pause();
     internal void DemoFull() => EnterFull();
     internal void DemoExitFull() => ExitFull();
+    internal void DemoShow()
+    {
+        try { (Parent as FrameworkElement ?? this).StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 1 }); }
+        catch (Exception ex) { App.Log("Film (pokaz): " + ex.Message); }
+    }
     internal void DemoSeek(double sec) => SeekTo(sec, true);
 
     /// <summary>Czeka, aż film dojdzie do danej sekundy (maszyna CI bez karty graficznej otwiera plik nawet 2 s).</summary>

@@ -58,6 +58,8 @@ static class MediaViews
     public static async Task DemoRun(string view)
     {
         if (_demoView is null || !_demoView.TryGetTarget(out var v)) { App.Log("Film (pokaz): brak filmu na ekranie"); return; }
+        v.DemoShow(); // cały film z paskiem na ekranie (czat w CI nie zawsze dojeżdża do samego dołu — tak samo na main)
+        await Task.Delay(400);
         App.Log("Film (pokaz): " + v.DemoState());
         switch (view)
         {
