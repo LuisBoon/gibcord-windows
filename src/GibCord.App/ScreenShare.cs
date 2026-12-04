@@ -173,7 +173,7 @@ public sealed class ScreenShare : IDisposable
             if (_sink is null)
             {
                 _push = await _c.Voice.StartScreenShare(w, h, fps, withAudio);
-                if (_push is null) { _item = null; return "Najpierw wejdź na kanał głosowy."; }
+                if (_push is null) { _item = null; CrashWatch.Stream(null, false); return "Najpierw wejdź na kanał głosowy."; }
                 Encoder = new StreamEncoderInfo("procesor", null, null, null, why, null, Encrypted: _c.Voice.Encrypted);
                 App.Log($"Transmisja: koder — procesor ({why})");
             }
@@ -647,8 +647,8 @@ public sealed class ScreenShare : IDisposable
         _audio = null;
         try { (_dev as IDisposable)?.Dispose(); } catch { }
         _dev = null;
+        CrashWatch.Stream(Encoder, false); // 6.10.2: znacznik uruchomienia — bez transmisji (także gdy start się nie udał)
         if (!was) return;
-        CrashWatch.Stream(Encoder, false);
         _ = _c.Voice.StopScreenShare();
         _c.SetStreaming(false);
         if (!silent) Stopped?.Invoke();

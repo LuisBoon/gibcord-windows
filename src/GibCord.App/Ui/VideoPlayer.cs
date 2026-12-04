@@ -250,7 +250,7 @@ sealed class VideoView : UserControl
 
     void OnFailed(string why)
     {
-        App.Log($"Film: nie da się odtworzyć {_a.Name} ({why})");
+        App.Log($"Film: nie da się odtworzyć załącznika {_a.Id} ({why})"); // 6.10.2: bez nazwy pliku (dziennik trafia do raportów błędów)
         _failed = true;
         _want = false;
         StopTick();
@@ -293,7 +293,7 @@ sealed class VideoView : UserControl
         _want = false;
         StopTick();
         try { _mp.Pause(); _mp.Source = null; } catch { }
-        App.Log($"Film: dawny odtwarzacz (nowy wyłączony przez administratora) — {_a.Name}");
+        App.Log("Film: dawny odtwarzacz (nowy wyłączony przez administratora)"); // bez nazwy pliku — dziennik trafia do raportów błędów
         Content = MediaViews.Legacy(_url, _a, _posterUri, autoPlay: true);
     }
 
