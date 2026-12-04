@@ -27,6 +27,7 @@ namespace GibCord.App.Ui;
 sealed class VideoView : UserControl
 {
     readonly Attachment _a;
+    readonly Uri _src;
     readonly DispatcherQueue _dq;
     readonly MediaPlayer _mp;
     readonly MediaPlayerElement _el;
@@ -45,7 +46,8 @@ sealed class VideoView : UserControl
     readonly Ellipse _thumb;
     readonly TranslateTransform _thumbX = new();
     readonly TextBlock _time;
-    readonly FontIcon _volIco, _fullIco;
+    /// <summary>Ikony głośności i pełnego ekranu rysowane jak na makiecie (głośnik, cztery narożniki) — tak samo w Windows 10 i 11.</summary>
+    readonly Viewbox _volOn, _volOff, _fullOn, _fullOff;
     readonly double _w;
     Stream? _posterData;
     Border? _error;
@@ -54,7 +56,7 @@ sealed class VideoView : UserControl
     Flyout? _volFly;
     /// <summary>Czy film ma grać (po kliknięciu ▶, zanim Windows zgłosi „gra”) — od tego zależy ▶/❚❚.</summary>
     bool _want;
-    bool _started, _dragging, _isFull, _loaded, _barShown = true, _syncing;
+    bool _started, _dragging, _isFull, _loaded, _barShown = true, _syncing, _failed;
     bool? _shownPlaying;
     /// <summary>2: „0:05 / 0:13”, 1: „0:05”, 0: bez czasu (bardzo wąski film).</summary>
     int _timeMode = 2;
@@ -80,8 +82,9 @@ sealed class VideoView : UserControl
 
         // ── obraz ──
         var demo = MediaViews.DemoFiles?.Invoke(a);
+        _src = demo is { } d ? new Uri(d.Video) : url;
         _mp = new MediaPlayer { AutoPlay = false, Volume = _volume, IsMuted = _muted };
-        try { _mp.Source = MediaSource.CreateFromUri(demo is { } d ? new Uri(d.Video) : url); }
+        try { _mp.Source = MediaSource.CreateFromUri(_src); }
         catch (Exception ex) { App.Log("Film: " + ex.Message); }
         _el = new MediaPlayerElement { AreTransportControlsEnabled = false, Stretch = Stretch.Uniform, IsHitTestVisible = false };
         _el.SetMediaPlayer(_mp);
@@ -154,10 +157,14 @@ sealed class VideoView : UserControl
         };
         Typography.SetNumeralAlignment(_time, FontNumeralAlignment.Tabular);
 
-        _volIco = U.I(VolGlyph(), 13, ink);
-        _volBtn = BarButton(_volIco, "Głośność", ShowVolume, light);
-        _fullIco = U.I("\uE740", 13, ink);
-        _fullBtn = BarButton(_fullIco, "Pełny ekran", ToggleFull, light);
+        _volOn = Speaker(14, ink, muted: false);
+        _volOff = Speaker(14, ink, muted: true);
+        _volBtn = BarButton(new Grid().Add(_volOn, _volOff), "Głośność", ShowVolume, light);
+        _fullOn = Strokes(14, ink, [new(4, 9), new(4, 4), new(9, 4)], [new(20, 9), new(20, 4), new(15, 4)], [new(4, 15), new(4, 20), new(9, 20)], [new(20, 15), new(20, 20), new(15, 20)]);
+        _fullOff = Strokes(14, ink, [new(9, 4), new(9, 9), new(4, 9)], [new(15, 4), new(15, 9), new(20, 9)], [new(9, 20), new(9, 15), new(4, 15)], [new(15, 20), new(15, 15), new(20, 15)]);
+        _fullOff.Visibility = Visibility.Collapsed;
+        _fullBtn = BarButton(new Grid().Add(_fullOn, _fullOff), "Pełny ekran", ToggleFull, light);
+        ShowVolIcon();
 
         var row = new Grid().Cols("auto", "*", "auto", "auto", "auto").Add(_playBtn.At(0, 0), _track.At(0, 1), _time.At(0, 2), _volBtn.At(0, 3), _fullBtn.At(0, 4));
         _bar = new Border
@@ -239,6 +246,7 @@ sealed class VideoView : UserControl
     void OnFailed(string why)
     {
         App.Log($"Film: nie da się odtworzyć {_a.Name} ({why})");
+        _failed = true;
         _want = false;
         StopTick();
         if (_error is null && !_a.Processing)
@@ -255,6 +263,13 @@ sealed class VideoView : UserControl
 
     void Play()
     {
+        // po błędzie (np. film jeszcze w przerabianiu na serwerze) ▶ próbuje wczytać go od nowa
+        if (_failed)
+        {
+            _failed = false;
+            if (_error is not null) { _stage.Children.Remove(_error); _error = null; }
+            try { _mp.Source = MediaSource.CreateFromUri(_src); } catch (Exception ex) { App.Log("Film: " + ex.Message); }
+        }
         MediaViews.PlayOnly(_mp); // jeden film / dźwięk naraz
         _want = true;
         _playAt = Environment.TickCount64;
@@ -293,6 +308,12 @@ sealed class VideoView : UserControl
 
     void OnTick()
     {
+        // ▶ bez skutku (plik się nie otworzył): po 4 s licznik staje, zamiast liczyć w nieskończoność
+        if (_want && State() is not (MediaPlaybackState.Playing or MediaPlaybackState.Opening or MediaPlaybackState.Buffering) && Environment.TickCount64 - _playAt > 4000)
+        {
+            _want = false;
+            StopTick();
+        }
         Sync();
         // pełny ekran: pasek znika po chwili bez ruchu myszy (przy zrzutach w CI zostaje)
         if (_isFull && _want && !_dragging && _volFly?.IsOpen != true && Options.Screenshot is null && Environment.TickCount64 - _lastMove > 2800) ShowBar(false);
@@ -333,7 +354,14 @@ sealed class VideoView : UserControl
         _volume = Math.Clamp(v, 0, 1);
         _muted = muted ?? _volume <= 0;
         try { _mp.Volume = _volume; _mp.IsMuted = _muted; } catch { }
-        _volIco.Glyph = VolGlyph();
+        ShowVolIcon();
+    }
+
+    void ShowVolIcon()
+    {
+        var off = _muted || _volume <= 0;
+        _volOn.Visibility = off ? Visibility.Collapsed : Visibility.Visible;
+        _volOff.Visibility = off ? Visibility.Visible : Visibility.Collapsed;
     }
 
     static string VolGlyph() => _muted || _volume <= 0 ? "\uE74F" : "\uE767";
@@ -425,8 +453,9 @@ sealed class VideoView : UserControl
         _bar.Padding = U.Th(f ? 12 : 8, 0);
         foreach (var b in new[] { _playBtn, _volBtn, _fullBtn }) { b.Width = b.Height = f ? 32 : 24; b.CornerRadius = new CornerRadius(f ? 16 : 12); }
         _playIco.Width = _playIco.Height = _pauseIco.Width = _pauseIco.Height = f ? 14 : 11;
-        _volIco.FontSize = _fullIco.FontSize = f ? 16 : 13;
-        _fullIco.Glyph = f ? "\uE73F" : "\uE740";
+        _volOn.Width = _volOn.Height = _volOff.Width = _volOff.Height = _fullOn.Width = _fullOn.Height = _fullOff.Width = _fullOff.Height = f ? 18 : 14;
+        _fullOn.Visibility = f ? Visibility.Collapsed : Visibility.Visible;
+        _fullOff.Visibility = f ? Visibility.Visible : Visibility.Collapsed;
         var tip = f ? "Wyjdź z pełnego ekranu (Esc)" : "Pełny ekran";
         ToolTipService.SetToolTip(_fullBtn, tip);
         AutomationProperties.SetName(_fullBtn, tip);
@@ -498,7 +527,7 @@ sealed class VideoView : UserControl
             if (!_want) ShowBar(true);
         }
         if (_started && _poster is { Opacity: > 0 } && (State() == MediaPlaybackState.Playing || !_want)) _poster.Opacity = 0;
-        if (_volIco.Glyph != VolGlyph()) _volIco.Glyph = VolGlyph();
+        ShowVolIcon(); // głośność mogła się zmienić w innym filmie
     }
 
     double _ratio;
@@ -544,14 +573,13 @@ sealed class VideoView : UserControl
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Child = U.T(text, 12, U.Semi, U.B("#ffffff")),
     };
 
-    static Button BarButton(FontIcon icon, string name, Action click, bool light)
+    static Button BarButton(UIElement icon, string name, Action click, bool light)
     {
         var b = new Button
         {
             Content = icon, Width = 24, Height = 24, Padding = U.Th(0), CornerRadius = new CornerRadius(12), Background = Theme.Transparent,
             BorderThickness = U.Th(0), VerticalAlignment = VerticalAlignment.Center, Margin = U.Th(7, 0, 0, 0),
         };
-        icon.HorizontalAlignment = HorizontalAlignment.Center;
         b.Resources["ButtonBackgroundPointerOver"] = light ? U.W(.08) : U.WW(.14);
         b.Resources["ButtonBackgroundPressed"] = light ? U.W(.14) : U.WW(.22);
         ToolTipService.SetToolTip(b, name);
@@ -567,6 +595,44 @@ sealed class VideoView : UserControl
         Child = new Canvas { Width = 24, Height = 24, Children = { new Polygon { Fill = fill, Points = { new(8, 5), new(8, 19), new(19, 12) } } } },
     };
 
+    /// <summary>Linie o grubości 2 na siatce 24×24 (jak SVG z makiety: „M4 9V4h5…”).</summary>
+    static Viewbox Strokes(double size, Brush stroke, params Windows.Foundation.Point[][] lines)
+    {
+        var c = new Canvas { Width = 24, Height = 24 };
+        foreach (var pts in lines)
+        {
+            var pl = new Polyline { Stroke = stroke, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            foreach (var p in pts) pl.Points.Add(p);
+            c.Children.Add(pl);
+        }
+        return new Viewbox { Width = size, Height = size, IsHitTestVisible = false, Child = c };
+    }
+
+    /// <summary>Głośnik z makiety („M11 5 6 9H3v6h3l5 4z”) z falą albo — wyciszony — z krzyżykiem.</summary>
+    static Viewbox Speaker(double size, Brush stroke, bool muted)
+    {
+        var v = Strokes(size, stroke, new Windows.Foundation.Point[] { new(11, 5), new(6, 9), new(3, 9), new(3, 15), new(6, 15), new(11, 19), new(11, 5) });
+        var c = (Canvas)v.Child;
+        if (muted)
+        {
+            foreach (var pts in new Windows.Foundation.Point[][] { [new(16, 9.5), new(21, 14.5)], [new(21, 9.5), new(16, 14.5)] })
+            {
+                var x = new Polyline { Stroke = stroke, StrokeThickness = 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+                foreach (var p in pts) x.Points.Add(p);
+                c.Children.Add(x);
+            }
+        }
+        else
+        {
+            var fig = new PathFigure { StartPoint = new(15.5, 8.5), IsClosed = false, IsFilled = false };
+            fig.Segments.Add(new ArcSegment { Point = new(15.5, 15.5), Size = new(4.5, 4.5), SweepDirection = SweepDirection.Clockwise });
+            var geo = new PathGeometry();
+            geo.Figures.Add(fig);
+            c.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Stroke = stroke, StrokeThickness = 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Data = geo });
+        }
+        return v;
+    }
+
     static Viewbox PauseShape(double size, Brush fill)
     {
         Rectangle Bar(double x) => new Rectangle { Width = 4, Height = 14, RadiusX = 1, RadiusY = 1, Fill = fill }.With(r => { Canvas.SetLeft(r, x); Canvas.SetTop(r, 5); });
@@ -578,6 +644,14 @@ sealed class VideoView : UserControl
     internal void DemoPlay() => Play();
     internal void DemoPause() => Pause();
     internal void DemoFull() => EnterFull();
+    internal void DemoExitFull() => ExitFull();
+    internal void DemoSeek(double sec) => SeekTo(sec, true);
+
+    /// <summary>Czeka, aż film dojdzie do danej sekundy (maszyna CI bez karty graficznej otwiera plik nawet 2 s).</summary>
+    internal async Task DemoWait(double sec, int maxMs)
+    {
+        for (var t = 0; t < maxMs && Pos() < sec; t += 100) await Task.Delay(100);
+    }
 
     internal string DemoState()
     {

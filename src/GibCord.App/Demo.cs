@@ -44,13 +44,14 @@ public static class Demo
 
     /// <summary>
     /// 6.10: odtwarzacz filmów — Ola wrzuca film pionowy (rolka 9:16), Kuba poziomy z oryginałem do pobrania. Ostatni w czacie jest ten,
-    /// którym sterują zrzuty: pionowy (filmpion, filmgra) albo poziomy (filmpoziom, filmpauza, filmpelny). Filmy z --film-dir (tools/film).
+    /// którym sterują zrzuty: pionowy (filmpion, filmgra, filmpowrot, filmdwa) albo poziomy (filmpoziom, filmpauza, filmpelny, filmprzewin).
+    /// Filmy z --film-dir (tools/film).
     /// </summary>
     static void Films(GibCordClient c)
     {
         var w = c.Store.Window(Ogolne).Items;
         var now = Format.NowMs();
-        var poziomy = Options.View is "filmpoziom" or "filmpauza" or "filmpelny";
+        var poziomy = Options.View is "filmpoziom" or "filmpauza" or "filmpelny" or "filmprzewin";
         var pion = new Attachment { Id = 901, Url = "/uploads/demo/rolka.mp4", Name = "rolka.mp4", Mime = "video/mp4", Width = 1080, Height = 1920, Size = 2_400_000, Duration = 13, Poster = "/uploads/demo/rolka.jpg" };
         var poz = new Attachment
         {

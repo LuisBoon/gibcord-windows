@@ -43,18 +43,41 @@ static class MediaViews
     /// <summary>Załącznik, którym steruje <see cref="DemoRun"/>.</summary>
     internal static long DemoFocus;
     static WeakReference<VideoView>? _demoView;
-    internal static void DemoCreated(VideoView v, long attachmentId) { if (Options.Demo && attachmentId == DemoFocus) _demoView = new(v); }
+    static readonly List<WeakReference<VideoView>> _demoAll = [];
+    internal static void DemoCreated(VideoView v, long attachmentId)
+    {
+        if (!Options.Demo) return;
+        if (attachmentId == DemoFocus) _demoView = new(v);
+        else _demoAll.Add(new(v));
+    }
 
-    /// <summary>Zrzuty 6.10: filmgra (gra 3 s), filmpauza (gra 5 s i pauza), filmpelny (pełny ekran w trakcie grania).</summary>
+    /// <summary>
+    /// Zrzuty 6.10: filmgra (gra 3 s), filmpauza (pauza na 0:05 jak na makiecie), filmpelny (pełny ekran w trakcie grania),
+    /// filmpowrot (pełny ekran i z powrotem — gra dalej w czacie), filmprzewin (przewinięcie na 0:09), filmdwa (drugi film zatrzymuje pierwszy).
+    /// </summary>
     public static async Task DemoRun(string view)
     {
         if (_demoView is null || !_demoView.TryGetTarget(out var v)) { App.Log("Film (pokaz): brak filmu na ekranie"); return; }
         App.Log("Film (pokaz): " + v.DemoState());
         switch (view)
         {
-            case "filmgra": v.DemoPlay(); await Task.Delay(3200); break;
-            case "filmpauza": v.DemoPlay(); await Task.Delay(5300); v.DemoPause(); await Task.Delay(700); break;
-            case "filmpelny": v.DemoPlay(); await Task.Delay(600); v.DemoFull(); await Task.Delay(2600); break;
+            case "filmgra": v.DemoPlay(); await v.DemoWait(3, 10000); break;
+            case "filmpauza": v.DemoPlay(); await v.DemoWait(5, 12000); v.DemoPause(); await Task.Delay(700); break;
+            case "filmpelny": v.DemoPlay(); await v.DemoWait(1, 10000); v.DemoFull(); await v.DemoWait(4, 8000); break;
+            case "filmpowrot":
+                v.DemoPlay(); await v.DemoWait(1, 10000);
+                v.DemoFull(); await Task.Delay(1500);
+                App.Log("Film (pokaz, na pełnym ekranie): " + v.DemoState());
+                v.DemoExitFull(); await v.DemoWait(4.5, 8000);
+                break;
+            case "filmprzewin": v.DemoPlay(); await v.DemoWait(1, 10000); v.DemoSeek(9); await Task.Delay(500); v.DemoPause(); await Task.Delay(700); break;
+            case "filmdwa":
+                var other = _demoAll.Select(w => w.TryGetTarget(out var x) ? x : null).LastOrDefault(x => x is not null && x.XamlRoot is not null);
+                if (other is null) { App.Log("Film (pokaz): brak drugiego filmu"); break; }
+                other.DemoPlay(); await other.DemoWait(1.5, 10000);
+                v.DemoPlay(); await v.DemoWait(2, 10000);
+                App.Log("Film (pokaz, filmdwa — pierwszy film, ma stać): " + other.DemoState());
+                break;
         }
         App.Log($"Film (pokaz, {view}): " + v.DemoState());
     }

@@ -154,7 +154,7 @@ jobs:
       # na pełnym ekranie i w jasnym motywie. Filmy próbne z tools/film. Obraz filmu widać tylko na zrzutach „-okno” i „-ekran”
       # (RenderTargetBitmap nie łapie obrazu z odtwarzacza — zwykły zrzut pokazuje przyciski na czarnym tle).
       - name: Zrzuty ekranu 6.10 (odtwarzacz filmów)
-        timeout-minutes: 8
+        timeout-minutes: 12
         continue-on-error: true
         shell: pwsh
         run: |
@@ -166,7 +166,8 @@ jobs:
             if (-not $p.WaitForExit(45000)) { $p.Kill(); Write-Host "::warning::Zrzut ${nazwa} - przekroczony czas" }
             if (Test-Path $out) { Write-Host "OK $nazwa" } else { Write-Host "::warning::Brak zrzutu ${nazwa} (kod $($p.ExitCode))" }
           }
-          foreach ($v in 'filmpion','filmpoziom','filmgra','filmpauza','filmpelny') { Zrzut "610-$v" @('--view',$v) }
+          # motyw „Szkło” jak na makiecie (bez --motyw obowiązuje ten zapisany przez wcześniejsze zrzuty, np. Las)
+          foreach ($v in 'filmpion','filmpoziom','filmgra','filmpauza','filmpelny','filmpowrot','filmprzewin','filmdwa') { Zrzut "610-$v" @('--motyw','glass','--view',$v) }
           foreach ($v in 'filmpion','filmpauza') { Zrzut "610-light-$v" @('--motyw','light','--view',$v) }
           $log = Join-Path $env:LOCALAPPDATA 'GibCord6-dane\dziennik.txt'
           if (Test-Path $log) { Copy-Item $log zrzuty\dziennik-610.txt -Force; Get-Content $log -Encoding utf8 -Tail 300 | Where-Object { $_ -match 'Start --demo|Film|Błąd|Nieobsłużony' } | Select-Object -Last 60 }
