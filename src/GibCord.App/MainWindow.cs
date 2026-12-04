@@ -127,7 +127,7 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>
-    /// 6.10 CI (--transmisja-test --koder auto|programowy|cpu [--awaria-po N] [--zawies-po N]), lokalny LiveKit z GC_LK_URL/GC_LK_KEY/GC_LK_SECRET:
+    /// 6.10 CI (--transmisja-test --koder auto|programowy|cpu [--awaria-po N] [--zawies-po N] [--e2ee]), lokalny LiveKit z GC_LK_URL/GC_LK_KEY/GC_LK_SECRET:
     /// Jan (ta aplikacja) nadaje cały ekran prawdziwą drogą ScreenShare (WGC → wybór kodera → LiveKit), Ola ogląda od początku, Ewa dołącza później
     /// (prośba o klatkę kluczową). „auto” na maszynie bez karty = zapas procesorem; „programowy” = cała droga karty z programowym koderem H.264
     /// Microsoftu (WARP); --awaria-po / --zawies-po = koder pada / milknie w trakcie → przejście na procesor bez przerywania transmisji.
@@ -140,8 +140,10 @@ public sealed class MainWindow : Window
         int.TryParse(Options.Arg("--awaria-po"), out var failAfter);
         int.TryParse(Options.Arg("--zawies-po"), out var stallAfter);
         var expectFallback = failAfter > 0 || stallAfter > 0;
+        var e2ee = Program.Args.Contains("--e2ee"); // rozmowa szyfrowana: Jan, Ola i Ewa z kluczem rozmowy, Kuba z innym (ma nic nie zobaczyć)
+        var callKey = e2ee ? new Core.E2ee.E2eeKey(Core.E2ee.E2eeCrypto.NewCallKey(), 0) : null;
         DispatcherQueueTimer? anim = null;
-        Core.Voice.VoiceEngine? ola = null, ewa = null;
+        Core.Voice.VoiceEngine? ola = null, ewa = null, kuba = null;
         void Log(string m) => App.Log("Transmisja test: " + m);
         try
         {
@@ -165,7 +167,7 @@ public sealed class MainWindow : Window
                 }));
                 return head + "." + body + "." + B64(System.Security.Cryptography.HMACSHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret), System.Text.Encoding.UTF8.GetBytes(head + "." + body)));
             }
-            Core.Voice.VoiceMedia Media(string id, string name) => new(1, url, Token(id, name), room, id);
+            Core.Voice.VoiceMedia Media(string id, string name) => new(1, url, Token(id, name), room, id, e2ee);
             // ruch na ekranie: Windows.Graphics.Capture przysyła klatki tylko przy zmianie obrazu
             var box = new Border { Width = 360, Height = 200, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             var label = new TextBlock { FontSize = 40, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White) };
@@ -179,10 +181,16 @@ public sealed class MainWindow : Window
 
             Screen ??= new ScreenShare(Client!);
             StreamWatch.Init(Client!, Screen, Dq);
-            await Client!.Voice.ConnectAsync(Media("51", "Jan"), 64, true, false);
+            await Client!.Voice.ConnectAsync(Media("51", "Jan"), 64, true, false, default, callKey);
             ola = new Core.Voice.VoiceEngine();
-            await ola.ConnectAsync(Media("52", "Ola"), 64, true, false);
+            await ola.ConnectAsync(Media("52", "Ola"), 64, true, false, default, callKey);
             ola.Watch(51);
+            if (e2ee)
+            {
+                kuba = new Core.Voice.VoiceEngine();
+                await kuba.ConnectAsync(Media("54", "Kuba"), 64, true, false, default, new Core.E2ee.E2eeKey(Core.E2ee.E2eeCrypto.NewCallKey(), 0));
+                kuba.Watch(51);
+            }
             var src = ScreenSources.Screens().FirstOrDefault();
             var item = src is null ? null : ScreenSources.ItemFor(src);
             if (item is null) throw new Exception("brak ekranu do przechwycenia");
@@ -204,13 +212,19 @@ public sealed class MainWindow : Window
             }
             var olaFrames = await Frames(ola, 51, 40, 20000);
             ewa = new Core.Voice.VoiceEngine();
-            await ewa.ConnectAsync(Media("53", "Ewa"), 64, true, false);
+            await ewa.ConnectAsync(Media("53", "Ewa"), 64, true, false, default, callKey);
             ewa.Watch(51);
             var ewaFrames = await Frames(ewa, 51, 15, 15000);
             var stats = await Client.Voice.ScreenStats();
             var sample = stats is null ? null : Core.Voice.StreamProbe.Read(stats, true);
             Log($"Ola: {olaFrames} klatek, Ewa (później): {ewaFrames} klatek, LiveKit: {sample?.Impl} {sample?.W}×{sample?.H}, {Screen.GpuStats()}");
             var ok = olaFrames >= 40 && ewaFrames >= 15;
+            if (e2ee)
+            {
+                var kubaFrames = await Frames(kuba!, 51, 1, 3000);
+                Log($"rozmowa szyfrowana: Jan {Client.Voice.Encrypted}, Kuba (inny klucz): {kubaFrames} klatek, stan {kuba!.CryptStateOf(51)}");
+                if (!Client.Voice.Encrypted || kubaFrames > 0) { Log("BŁĄD: szyfrowanie nie działa (Kuba z innym kluczem widzi obraz albo rozmowa nie jest szyfrowana)"); ok = false; }
+            }
             long after = 0;
             if (expectFallback)
             {
@@ -231,7 +245,7 @@ public sealed class MainWindow : Window
             if (mode == "auto") Log(first?.Gpu == true ? "UWAGA: na tej maszynie jest sprzętowy koder H.264 — koduje karta" : $"zapas procesorem działa ({first?.Reason})");
             if (wantGpu && !expectFallback && sample?.Impl != "LiveKit pre-encoded passthrough") { Log("BŁĄD: LiveKit nie dostaje gotowego H.264"); ok = false; }
             await Task.Delay(2500); // raport czujnika transmisji (co 2 s) do dziennika
-            Log((ok ? "OK" : "BŁĄD") + $" (tryb {mode}{(failAfter > 0 ? $", awaria po {failAfter}" : "")}{(stallAfter > 0 ? $", zawieszenie po {stallAfter}" : "")}, koniec: {final?.Path})");
+            Log((ok ? "OK" : "BŁĄD") + $" (tryb {mode}{(e2ee ? ", szyfrowana" : "")}{(failAfter > 0 ? $", awaria po {failAfter}" : "")}{(stallAfter > 0 ? $", zawieszenie po {stallAfter}" : "")}, koniec: {final?.Path})");
             code = ok ? 0 : 3;
         }
         catch (Exception ex) { Log("BŁĄD " + ex); }
@@ -240,6 +254,7 @@ public sealed class MainWindow : Window
             anim?.Stop();
             Screen?.Stop(silent: true);
             if (ewa is not null) await ewa.DisposeAsync();
+            if (kuba is not null) await kuba.DisposeAsync();
             if (ola is not null) await ola.DisposeAsync();
             await Client!.Voice.DisconnectAsync();
             await Task.Delay(800);

@@ -310,8 +310,8 @@ sealed unsafe class GpuEncoder : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    last = ex;
-                    log?.Invoke($"Transmisja (karta): {name} nie ruszył — {ex.Message}");
+                    last = new GpuEncoderException($"{name}: {_step} — {ex.Message}", ex.HResult);
+                    log?.Invoke($"Transmisja (karta): {name} nie ruszył — krok „{_step}”: {ex.Message} (0x{ex.HResult:X8}, asynchroniczny {Async}, tekstury {D3DInput})");
                     Teardown(final: false);
                     try { a->ShutdownObject(); } catch { }
                 }
@@ -343,9 +343,13 @@ sealed unsafe class GpuEncoder : IDisposable
         return ok;
     }
 
+    /// <summary>Który krok ustawiania kodera trwa — w komunikacie błędu (dziennik, raport), żeby było wiadomo, co odrzucił sterownik.</summary>
+    string _step = "";
+
     void Configure()
     {
         // atrybuty: asynchroniczny (sprzęt) — odblokowanie; Direct3D 11 — menedżer urządzenia; niskie opóźnienie
+        _step = "atrybuty";
         IMFAttributes* at = null;
         try { _mft->GetAttributes(&at); } catch { at = null; }
         if (at is not null)
@@ -359,8 +363,10 @@ sealed unsafe class GpuEncoder : IDisposable
             }
             finally { at->Release(); }
         }
+        if (!Hardware) D3DInput = false; // koder programowy (tylko próba CI) — obraz przez pamięć, bez menedżera Direct3D
         if (D3DInput)
         {
+            _step = "menedżer Direct3D";
             try { _mft->ProcessMessage(MFT_MESSAGE_TYPE.MFT_MESSAGE_SET_D3D_MANAGER, (nuint)_d.Manager); }
             catch (Exception ex)
             {
@@ -374,18 +380,24 @@ sealed unsafe class GpuEncoder : IDisposable
         _inId = inId; _outId = outId;
         _codec = Com.QI<ICodecAPI>(_mft);
         // część koderów (NVIDIA, programowy Microsoftu) chce trybu i klatek B przed typem wyjściowym — ustawiamy przed i po
-        CodecModes(before: true);
-        SetOutputType();
-        SetInputType();
-        CodecModes(before: false);
+        _step = "tryby kodera"; CodecModes(before: true);
+        _step = "typ wyjścia H.264"; SetOutputType();
+        _step = "typ wejścia NV12"; SetInputType();
+        _step = "tryby kodera po typach"; CodecModes(before: false);
+        _step = "informacje o strumieniu";
         MFT_OUTPUT_STREAM_INFO oi = default;
         _mft->GetOutputStreamInfo(_outId, &oi);
         _providesSamples = (oi.dwFlags & 0x100 /* PROVIDES_SAMPLES */) != 0 || (oi.dwFlags & 0x200 /* CAN_PROVIDE_SAMPLES */) != 0;
         _outSize = Math.Max(oi.cbSize, (uint)(Width * Height * 3 / 2));
         ReadSequenceHeader();
-        _mft->ProcessMessage(MFT_MESSAGE_TYPE.MFT_MESSAGE_COMMAND_FLUSH, 0);
-        _mft->ProcessMessage(MFT_MESSAGE_TYPE.MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
-        _mft->ProcessMessage(MFT_MESSAGE_TYPE.MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+        // start strumienia: koder asynchroniczny bez START_OF_STREAM nie poprosi o klatki; dla synchronicznego te komunikaty są opcjonalne
+        foreach (var (msg, name) in new[] { (MFT_MESSAGE_TYPE.MFT_MESSAGE_COMMAND_FLUSH, "opróżnienie"), (MFT_MESSAGE_TYPE.MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, "początek strumienia"), (MFT_MESSAGE_TYPE.MFT_MESSAGE_NOTIFY_START_OF_STREAM, "start strumienia") })
+        {
+            _step = name;
+            try { _mft->ProcessMessage(msg, 0); }
+            catch when (!Async || msg == MFT_MESSAGE_TYPE.MFT_MESSAGE_COMMAND_FLUSH) { }
+        }
+        _step = "zdarzenia";
         if (Async)
         {
             _events = Com.QI<IMFMediaEventGenerator>(_mft);
@@ -458,9 +470,10 @@ sealed unsafe class GpuEncoder : IDisposable
                 Guid sub; var k = PInvoke.MF_MT_SUBTYPE;
                 t->GetGUID(&k, &sub);
                 if (sub != PInvoke.MFVideoFormat_NV12) continue;
-                FillInput(t);
-                _mft->SetInputType(_inId, t, 0);
-                return;
+                FillInput(t, colors: true);
+                if (_mft->SetInputType(_inId, t, 0).Succeeded) return;
+                FillInput(t, colors: false); // część koderów nie zna macierzy / zakresu kolorów na wejściu
+                if (_mft->SetInputType(_inId, t, 0).Succeeded) return;
             }
             catch { }
             finally { t->Release(); }
@@ -471,19 +484,28 @@ sealed unsafe class GpuEncoder : IDisposable
         {
             SetGuid(own, PInvoke.MF_MT_MAJOR_TYPE, PInvoke.MFMediaType_Video);
             SetGuid(own, PInvoke.MF_MT_SUBTYPE, PInvoke.MFVideoFormat_NV12);
-            FillInput(own);
-            _mft->SetInputType(_inId, own, 0);
+            FillInput(own, colors: true);
+            if (_mft->SetInputType(_inId, own, 0).Succeeded) return;
+            FillInput(own, colors: false);
+            Com.Check(_mft->SetInputType(_inId, own, 0), "koder nie przyjął NV12");
         }
         finally { own->Release(); }
     }
 
-    void FillInput(IMFMediaType* t)
+    void FillInput(IMFMediaType* t, bool colors)
     {
         Set64(t, PInvoke.MF_MT_FRAME_SIZE, Pack(Width, Height));
         Set64(t, PInvoke.MF_MT_FRAME_RATE, Pack(Fps, 1));
         Set64(t, PInvoke.MF_MT_PIXEL_ASPECT_RATIO, Pack(1, 1));
         Set32(t, PInvoke.MF_MT_INTERLACE_MODE, (uint)MFVideoInterlaceMode.MFVideoInterlace_Progressive);
         // procesor wideo robi BT.601 w zakresie 16–235 — tak samo jak dzisiejsza droga (libyuv w LiveKit), widzowie widzą te same kolory
+        if (!colors)
+        {
+            var km = PInvoke.MF_MT_YUV_MATRIX; var kr = PInvoke.MF_MT_VIDEO_NOMINAL_RANGE;
+            try { t->DeleteItem(&km); } catch { }
+            try { t->DeleteItem(&kr); } catch { }
+            return;
+        }
         try { Set32(t, PInvoke.MF_MT_YUV_MATRIX, (uint)MFVideoTransferMatrix.MFVideoTransferMatrix_BT601); } catch { }
         try { Set32(t, PInvoke.MF_MT_VIDEO_NOMINAL_RANGE, (uint)MFNominalRange.MFNominalRange_16_235); } catch { }
     }

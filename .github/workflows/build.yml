@@ -170,6 +170,7 @@ jobs:
       #  • „cpu” = ustawienie „Zawsze procesor”,
       #  • „programowy” = cała droga karty (WGC → procesor wideo Direct3D → Media Foundation → gotowe H.264 → LiveKit → widzowie)
       #    z programowym koderem H.264 Microsoftu na WARP zamiast sprzętowego,
+      #  • rozmowa szyfrowana: gotowe H.264 po przeróbce (4-bajtowe kody startu, bez AUD/SEI, slice_type 2) — widzowie z kluczem widzą obraz, z innym nie,
       #  • awaria (wyjątek) i zawieszenie kodera (strażnik) w trakcie → ta sama transmisja dalej procesorem.
       # LiveKit w tym samym kroku (Windows zamyka procesy po kroku). Bez continue-on-error: błąd zatrzymuje wydanie.
       - name: Transmisja kartą graficzną (próba bez karty)
@@ -185,6 +186,7 @@ jobs:
             @{ n = 'auto (zapas procesorem)'; a = @('--koder', 'auto') },
             @{ n = 'zawsze procesor'; a = @('--koder', 'cpu') },
             @{ n = 'karta: programowy koder Microsoftu'; a = @('--koder', 'programowy') },
+            @{ n = 'karta: rozmowa szyfrowana (E2EE)'; a = @('--koder', 'programowy', '--e2ee') },
             @{ n = 'karta: awaria w trakcie'; a = @('--koder', 'programowy', '--awaria-po', '300') },
             @{ n = 'karta: zawieszenie w trakcie (strażnik)'; a = @('--koder', 'programowy', '--zawies-po', '300') }
           )

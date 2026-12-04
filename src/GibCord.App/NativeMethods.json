@@ -8,6 +8,7 @@
       "IMFTransform.ProcessInput",
       "IMFTransform.GetInputAvailableType",
       "IMFTransform.GetOutputAvailableType",
+      "IMFTransform.SetInputType",
       "IMFMediaEventGenerator.GetEvent",
       "IMFMediaEventGenerator.QueueEvent",
       "ICodecAPI.SetValue",
