@@ -215,6 +215,11 @@ public sealed class ScreenShare : IDisposable
                 catch { d.Dispose(); throw; }
             });
         }
+        catch (GpuUnavailableException ex)
+        {
+            App.Log("Transmisja (karta): nie ma czym kodować — " + ex.Message);
+            return ScreenEncoderChoice.ReasonNoEncoder;
+        }
         catch (Exception ex)
         {
             App.Log("Transmisja (karta): nie ruszyła — " + ex.Message);
@@ -234,7 +239,7 @@ public sealed class ScreenShare : IDisposable
         _fbAt = 0; _glast = 0; _reinitNow = false; _bitrateWarned = false;
         Encoder = new StreamEncoderInfo("karta", "MF: " + enc.Name, enc.Hardware, enc.Vendor, null, dev.Adapter);
         App.Log($"Transmisja: koder — karta graficzna „{enc.Name}” ({(enc.Vendor is { Length: > 0 } v ? v : "producent nieznany")}, {(enc.Async ? "asynchroniczny" : "synchroniczny")}, " +
-            $"{(enc.D3DInput ? "tekstury" : "przez pamięć")}) na „{dev.Adapter}”{(dev.Warp ? " (WARP)" : "")}, {w}×{h} {fps} kl/s, start {rate.Bitrate / 1000} kb/s");
+            $"{(enc.D3DInput ? "tekstury" : "przez pamięć")}, {enc.Conversion}) na „{dev.Adapter}”{(dev.Warp ? " (WARP)" : "")}, {w}×{h} {fps} kl/s, start {rate.Bitrate / 1000} kb/s");
         return null;
     }
 

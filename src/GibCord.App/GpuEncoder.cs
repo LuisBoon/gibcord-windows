@@ -22,10 +22,13 @@ namespace GibCord.App;
 // Każdy błąd = wyjątek albo Failure → ScreenShare przechodzi na dzisiejszą drogę procesorem.
 
 /// <summary>Błąd kodera karty — opis po polsku do dziennika (i HRESULT).</summary>
-sealed class GpuEncoderException(string message, int hr = 0) : Exception(hr == 0 ? message : $"{message} (0x{hr:X8})")
+class GpuEncoderException(string message, int hr = 0) : Exception(hr == 0 ? message : $"{message} (0x{hr:X8})")
 {
     public int Hr { get; } = hr;
 }
+
+/// <summary>Na tym komputerze nie ma czym kodować kartą (brak Direct3D 11 z wideo, maszyna wirtualna, pulpit zdalny) — to nie awaria.</summary>
+sealed class GpuUnavailableException(string message, int hr = 0) : GpuEncoderException(message, hr);
 
 /// <summary>Kody Media Foundation (HRESULT), których nie ma w metadanych CsWin32 jako stałych.</summary>
 static class Mf
@@ -91,16 +94,24 @@ sealed unsafe class GpuDevice : IDisposable
     {
         Com.Check(PInvoke.MFStartup(PInvoke.MF_VERSION, 1 /* MFSTARTUP_LITE */), "Media Foundation się nie uruchamia");
         _mf = true;
-        var flags = D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
-        ID3D11Device* dev = null; ID3D11DeviceContext* ctx = null;
-        var hr = PInvoke.D3D11CreateDevice(null, D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_HARDWARE, HMODULE.Null, flags, null, 0, PInvoke.D3D11_SDK_VERSION, &dev, null, &ctx);
-        if (hr.Failed && allowWarp)
+        var hr = Open(D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_HARDWARE);
+        // próba w CI (bez karty): „Microsoft Basic Render Driver” nie ma procesora wideo — może WARP ma; jeśli nie, konwersja procesorem
+        if (allowWarp && (hr.Failed || Video is null))
         {
-            hr = PInvoke.D3D11CreateDevice(null, D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_WARP, HMODULE.Null, flags, null, 0, PInvoke.D3D11_SDK_VERSION, &dev, null, &ctx);
-            Warp = hr.Succeeded;
+            var hw = Take();
+            var whr = Open(D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_WARP);
+            if (whr.Succeeded && Video is not null) { Warp = true; hw.Release(); hr = whr; }
+            else if (hw.Device is not null) { Take().Release(); Put(hw); hr = default; }
+            else if (whr.Succeeded) { Warp = true; hr = whr; }
         }
-        Com.Check(hr, "karta bez Direct3D 11 z obsługą wideo");
-        Device = dev; Context = ctx;
+        if (hr.Failed) throw new GpuUnavailableException("karta bez Direct3D 11 z obsługą wideo", hr.Value);
+        if (Video is null || VideoContext is null)
+        {
+            if (!allowWarp) throw new GpuUnavailableException("karta bez procesora wideo Direct3D 11");
+            Com.Release(ref Video); Com.Release(ref VideoContext);
+            NoVideo = true;
+        }
+        var dev = Device;
         // przechwytywanie, konwersja i koder korzystają z jednego urządzenia z różnych wątków
         var mt = Com.QI<ID3D10Multithread>(dev);
         if (mt is not null) { mt->SetMultithreadProtected(true); mt->Release(); }
@@ -117,15 +128,48 @@ sealed unsafe class GpuDevice : IDisposable
             WinRt = Direct3D.FromDxgi((IntPtr)dxgi);
         }
         finally { dxgi->Release(); }
-        Video = Com.QI<ID3D11VideoDevice>(dev);
-        VideoContext = Com.QI<ID3D11VideoContext>(ctx);
-        if (Video is null || VideoContext is null) throw new GpuEncoderException("karta bez procesora wideo Direct3D 11");
         uint token;
         IMFDXGIDeviceManager* m = null;
         Com.Check(PInvoke.MFCreateDXGIDeviceManager(&token, &m), "menedżer DXGI Media Foundation");
         Manager = m;
         m->ResetDevice((IUnknown*)dev, token);
     }
+
+    /// <summary>Próba w CI bez procesora wideo: koder dostaje obraz przekonwertowany procesorem (tylko z programowym koderem).</summary>
+    public bool NoVideo { get; private set; }
+
+    HRESULT Open(D3D_DRIVER_TYPE type)
+    {
+        var flags = D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        ID3D11Device* dev = null; ID3D11DeviceContext* ctx = null;
+        var hr = PInvoke.D3D11CreateDevice(null, type, HMODULE.Null, flags, null, 0, PInvoke.D3D11_SDK_VERSION, &dev, null, &ctx);
+        if (hr.Failed) return hr;
+        Device = dev; Context = ctx;
+        Video = Com.QI<ID3D11VideoDevice>(dev);
+        VideoContext = Com.QI<ID3D11VideoContext>(ctx);
+        return hr;
+    }
+
+    struct Devs
+    {
+        public ID3D11Device* Device; public ID3D11DeviceContext* Context; public ID3D11VideoDevice* Video; public ID3D11VideoContext* VideoContext;
+        public void Release()
+        {
+            if (VideoContext is not null) VideoContext->Release();
+            if (Video is not null) Video->Release();
+            if (Context is not null) Context->Release();
+            if (Device is not null) Device->Release();
+        }
+    }
+
+    Devs Take()
+    {
+        var x = new Devs { Device = Device, Context = Context, Video = Video, VideoContext = VideoContext };
+        Device = null; Context = null; Video = null; VideoContext = null;
+        return x;
+    }
+
+    void Put(Devs x) { Device = x.Device; Context = x.Context; Video = x.Video; VideoContext = x.VideoContext; }
 
     public void Dispose()
     {
@@ -166,6 +210,8 @@ sealed unsafe class GpuEncoder : IDisposable
     readonly ID3D11VideoProcessorOutputView*[] _outViews = new ID3D11VideoProcessorOutputView*[Slots];
     ID3D11Texture2D* _staging;   // koder bez tekstur (programowy) — NV12 do pamięci
     ID3D11Texture2D* _copy;      // gdy tekstury WGC nie da się podać procesorowi wideo — najpierw kopia
+    ID3D11Texture2D* _cpuStaging; // tylko próba w CI bez procesora wideo
+    int _cpuW, _cpuH;
     int _copyW, _copyH;
     bool _copyMode;
     int _slot;
@@ -183,6 +229,8 @@ sealed unsafe class GpuEncoder : IDisposable
     public bool Async { get; private set; }
     /// <summary>Koder bierze tekstury z karty (inaczej obraz idzie przez pamięć — tylko koder programowy).</summary>
     public bool D3DInput { get; private set; }
+    /// <summary>Czym idzie konwersja BGRA → NV12 (do dziennika).</summary>
+    public string Conversion => _d.NoVideo ? "konwersja procesorem (tylko próba CI)" : _d.Warp ? "procesor wideo WARP" : "procesor wideo karty";
     public int Width { get; }
     public int Height { get; }
     public int Fps { get; }
@@ -466,6 +514,7 @@ sealed unsafe class GpuEncoder : IDisposable
 
     void BuildTextures()
     {
+        if (_d.NoVideo) return; // próba w CI: konwersja procesorem (CpuConvert), bez tekstur NV12
         for (var i = 0; i < Slots; i++)
         {
             var desc = new D3D11_TEXTURE2D_DESC
@@ -583,10 +632,16 @@ sealed unsafe class GpuEncoder : IDisposable
                 D3D11_TEXTURE2D_DESC sd;
                 src->GetDesc(&sd);
                 var cw = Math.Min(contentW, (int)sd.Width); var ch = Math.Min(contentH, (int)sd.Height);
-                var slot = _slot; _slot = (_slot + 1) % Slots;
-                lock (_d.Gate) Convert(src, (int)sd.Width, (int)sd.Height, cw, ch, slot);
+                IMFMediaBuffer* buf;
+                if (_d.NoVideo) buf = CpuConvert(src, (int)sd.Width, (int)sd.Height, cw, ch);
+                else
+                {
+                    var slot = _slot; _slot = (_slot + 1) % Slots;
+                    lock (_d.Gate) Convert(src, (int)sd.Width, (int)sd.Height, cw, ch, slot);
+                    buf = D3DInput ? SurfaceBuffer(slot) : ToMemory(slot);
+                }
                 if (forceKey) Set(typeof(CODECAPI_AVEncVideoForceKeyFrame).GUID, U4(1), "klatka kluczowa");
-                var sample = MakeSample(slot, time100ns);
+                var sample = MakeSample(buf, time100ns);
                 if (Async)
                 {
                     if (_needInput > 0) { _needInput--; Input(sample); sample->Release(); }
@@ -660,18 +715,20 @@ sealed unsafe class GpuEncoder : IDisposable
         return _copy;
     }
 
-    IMFSample* MakeSample(int slot, long time100ns)
+    IMFMediaBuffer* SurfaceBuffer(int slot)
     {
         IMFMediaBuffer* buf = null;
-        if (D3DInput)
-        {
-            Com.Check(PInvoke.MFCreateDXGISurfaceBuffer(Com.Iid<ID3D11Texture2D>(), (IUnknown*)_nv12[slot], 0, false, &buf), "bufor tekstury");
-            var b2 = Com.QI<IMF2DBuffer>(buf);
-            uint len = (uint)(Width * Height * 3 / 2);
-            if (b2 is not null) { try { b2->GetContiguousLength(&len); } catch { } b2->Release(); }
-            buf->SetCurrentLength(len);
-        }
-        else buf = ToMemory(slot);
+        Com.Check(PInvoke.MFCreateDXGISurfaceBuffer(Com.Iid<ID3D11Texture2D>(), (IUnknown*)_nv12[slot], 0, false, &buf), "bufor tekstury");
+        var b2 = Com.QI<IMF2DBuffer>(buf);
+        uint len = (uint)(Width * Height * 3 / 2);
+        if (b2 is not null) { try { b2->GetContiguousLength(&len); } catch { } b2->Release(); }
+        buf->SetCurrentLength(len);
+        return buf;
+    }
+
+    /// <summary>Próbka kodera z bufora (bufor oddajemy — próbka trzyma własną referencję).</summary>
+    IMFSample* MakeSample(IMFMediaBuffer* buf, long time100ns)
+    {
         IMFSample* s = null;
         try
         {
@@ -683,6 +740,67 @@ sealed unsafe class GpuEncoder : IDisposable
         }
         catch { if (s is not null) s->Release(); throw; }
         finally { buf->Release(); }
+    }
+
+    /// <summary>
+    /// Tylko próba w CI (urządzenie bez procesora wideo, programowy koder): BGRA → NV12 procesorem (BT.601 16–235, najbliższy piksel).
+    /// U użytkowników nigdy — bez procesora wideo karta nie koduje (GpuDevice zgłasza błąd, transmisja idzie dzisiejszą drogą).
+    /// </summary>
+    IMFMediaBuffer* CpuConvert(ID3D11Texture2D* src, int texW, int texH, int cw, int ch)
+    {
+        if (_cpuStaging is null || _cpuW != texW || _cpuH != texH)
+        {
+            Com.Release(ref _cpuStaging);
+            var sd = new D3D11_TEXTURE2D_DESC
+            {
+                Width = (uint)texW, Height = (uint)texH, MipLevels = 1, ArraySize = 1, Format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 }, Usage = D3D11_USAGE.D3D11_USAGE_STAGING, CPUAccessFlags = D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ,
+            };
+            ID3D11Texture2D* st = null;
+            _d.Device->CreateTexture2D(&sd, null, &st);
+            _cpuStaging = st; _cpuW = texW; _cpuH = texH;
+        }
+        var size = (uint)(Width * Height * 3 / 2);
+        IMFMediaBuffer* buf = null;
+        Com.Check(PInvoke.MFCreateMemoryBuffer(size, &buf), "MFCreateMemoryBuffer");
+        lock (_d.Gate)
+        {
+            _d.Context->CopyResource((ID3D11Resource*)_cpuStaging, (ID3D11Resource*)src);
+            D3D11_MAPPED_SUBRESOURCE m;
+            _d.Context->Map((ID3D11Resource*)_cpuStaging, 0, D3D11_MAP.D3D11_MAP_READ, 0, &m);
+            try
+            {
+                byte* dst = null; uint max = 0, cur = 0;
+                buf->Lock(&dst, &max, &cur);
+                try
+                {
+                    var p = (byte*)m.pData; var pitch = (long)m.RowPitch;
+                    cw = Math.Max(1, cw); ch = Math.Max(1, ch);
+                    var uv = dst + (long)Width * Height;
+                    for (var y = 0; y < Height; y++)
+                    {
+                        var row = p + pitch * Math.Min(ch - 1, y * ch / Height);
+                        var yo = dst + (long)y * Width;
+                        for (var x = 0; x < Width; x++)
+                        {
+                            var px = row + 4L * Math.Min(cw - 1, x * cw / Width);
+                            int b = px[0], g = px[1], r = px[2];
+                            yo[x] = (byte)(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
+                            if ((y & 1) == 0 && (x & 1) == 0)
+                            {
+                                var o = uv + (long)(y / 2) * Width + x;
+                                o[0] = (byte)(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128);
+                                o[1] = (byte)(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128);
+                            }
+                        }
+                    }
+                }
+                finally { buf->Unlock(); }
+            }
+            finally { _d.Context->Unmap((ID3D11Resource*)_cpuStaging, 0); }
+        }
+        buf->SetCurrentLength(size);
+        return buf;
     }
 
     /// <summary>Koder bez tekstur (programowy): NV12 z karty do pamięci (kopia przez teksturę pomocniczą).</summary>
@@ -880,6 +998,7 @@ sealed unsafe class GpuEncoder : IDisposable
             for (var i = 0; i < Slots; i++) Com.Release(ref _nv12[i]);
             Com.Release(ref _staging);
             Com.Release(ref _copy);
+            Com.Release(ref _cpuStaging);
         }
     }
 }
