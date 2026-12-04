@@ -96,6 +96,7 @@ static class StreamWatch
             ["res"] = sc?.Active == true ? sc.TargetHeight + "p" : null, ["target"] = sc?.Active == true ? sc.Fps : null,
         };
         if (e is null) return d;
+        if (e.Encrypted) d["e2ee"] = true; // rozmowa szyfrowana przy starcie transmisji (po rozłączeniu Voice.Encrypted już nie powie)
         d["koder"] = e.Path;
         if (e.Reason is not null) d["koderPowod"] = e.Reason.Length > 160 ? e.Reason[..160] : e.Reason;
         if (e.Gpu) { d["impl"] = e.Impl; d["hw"] = e.Hw; }

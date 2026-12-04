@@ -151,7 +151,7 @@ public sealed class MainWindow : Window
             var key = Environment.GetEnvironmentVariable("GC_LK_KEY") ?? "devkey";
             var secret = Environment.GetEnvironmentVariable("GC_LK_SECRET") ?? "secret";
             ScreenShare.TestEncoder = mode;
-            GpuEncoder.TestFailAfter = failAfter; GpuEncoder.TestStallAfter = stallAfter;
+            GpuEncoder.TestFailAfter = 0; GpuEncoder.TestStallAfter = 0; // awaria / zawieszenie uzbrajane po sprawdzeniu widzów (niżej)
             App.Prefs.StreamEncoder = mode == "cpu" ? "cpu" : "auto";
             App.Prefs.StreamGpuFailures = 0;
             var room = "tt-" + Random.Shared.Next(100000, 999999);
@@ -228,6 +228,11 @@ public sealed class MainWindow : Window
             long after = 0;
             if (expectFallback)
             {
+                // koder „pada” / milknie N ramek po tym, jak Ola i Ewa już widziały obraz z karty
+                var outs = Screen.GpuOutputs;
+                if (failAfter > 0) GpuEncoder.TestFailAfter = (int)outs + failAfter;
+                if (stallAfter > 0) GpuEncoder.TestStallAfter = (int)outs + stallAfter;
+                Log($"uzbrojone: {(failAfter > 0 ? "awaria" : "zawieszenie")} po ramce {outs + Math.Max(failAfter, stallAfter)}");
                 var end = Environment.TickCount64 + 20000;
                 while (Environment.TickCount64 < end && Screen.Encoder?.Fallback != true) await Task.Delay(100);
                 var fb = Screen.Encoder;

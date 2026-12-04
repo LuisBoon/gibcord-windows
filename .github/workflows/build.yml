@@ -187,8 +187,8 @@ jobs:
             @{ n = 'zawsze procesor'; a = @('--koder', 'cpu') },
             @{ n = 'karta: programowy koder Microsoftu'; a = @('--koder', 'programowy') },
             @{ n = 'karta: rozmowa szyfrowana (E2EE)'; a = @('--koder', 'programowy', '--e2ee') },
-            @{ n = 'karta: awaria w trakcie'; a = @('--koder', 'programowy', '--awaria-po', '300') },
-            @{ n = 'karta: zawieszenie w trakcie (strażnik)'; a = @('--koder', 'programowy', '--zawies-po', '300') }
+            @{ n = 'karta: awaria w trakcie'; a = @('--koder', 'programowy', '--awaria-po', '20') },
+            @{ n = 'karta: zawieszenie w trakcie (strażnik)'; a = @('--koder', 'programowy', '--zawies-po', '20') }
           )
           $zle = @()
           foreach ($t in $przypadki) {

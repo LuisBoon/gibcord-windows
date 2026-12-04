@@ -48,7 +48,7 @@ static class Direct3D
 /// 6.10: czym koduje transmisja — „karta” (gotowe H.264 z Media Foundation) albo „procesor” (OpenH264 w LiveKit), z powodem drogi procesorem
 /// i znacznikiem, że karta zawiodła w trakcie (<see cref="Fallback"/>). Do raportu transmisji (StreamWatch), panelu rozmowy i ustawień.
 /// </summary>
-public sealed record StreamEncoderInfo(string Path, string? Impl, bool? Hw, string? Vendor, string? Reason, string? Adapter, bool Fallback = false)
+public sealed record StreamEncoderInfo(string Path, string? Impl, bool? Hw, string? Vendor, string? Reason, string? Adapter, bool Fallback = false, bool Encrypted = false)
 {
     public bool Gpu => Path == "karta";
     public string Label => Gpu
@@ -167,7 +167,7 @@ public sealed class ScreenShare : IDisposable
             {
                 _push = await _c.Voice.StartScreenShare(w, h, fps, withAudio);
                 if (_push is null) { _item = null; return "Najpierw wejdź na kanał głosowy."; }
-                Encoder = new StreamEncoderInfo("procesor", null, null, null, why, null);
+                Encoder = new StreamEncoderInfo("procesor", null, null, null, why, null, Encrypted: _c.Voice.Encrypted);
                 App.Log($"Transmisja: koder — procesor ({why})");
             }
             if (withAudio && _c.Voice.ScreenAudio)
@@ -236,7 +236,7 @@ public sealed class ScreenShare : IDisposable
         enc.Output += OnEncoded;
         _genc = enc; _sink = sink;
         _fbAt = 0; _glast = 0; _reinitNow = false; _bitrateWarned = false;
-        Encoder = new StreamEncoderInfo("karta", "MF: " + enc.Name, enc.Hardware, enc.Vendor, null, dev.Adapter);
+        Encoder = new StreamEncoderInfo("karta", "MF: " + enc.Name, enc.Hardware, enc.Vendor, null, dev.Adapter, Encrypted: _c.Voice.Encrypted);
         App.Log($"Transmisja: koder — karta graficzna „{enc.Name}” ({(enc.Vendor is { Length: > 0 } v ? v : "producent nieznany")}, {(enc.Async ? "asynchroniczny" : "synchroniczny")}, " +
             $"{(enc.D3DInput ? "tekstury" : "przez pamięć")}, {enc.Conversion}) na „{dev.Adapter}”{(dev.Warp ? " (WARP)" : "")}, {w}×{h} {fps} kl/s, start {rate.Bitrate / 1000} kb/s");
         return null;
@@ -429,6 +429,9 @@ public sealed class ScreenShare : IDisposable
         catch (Exception ex) { App.Log("Transmisja: przejście na procesor — " + ex); try { Stop(); } catch { } }
         finally { Volatile.Write(ref _switching, 0); }
     }
+
+    /// <summary>Próba w CI: ile ramek oddał koder karty.</summary>
+    internal long GpuOutputs => _genc?.Outputs ?? 0;
 
     /// <summary>Do dziennika (próba w CI): stan kodera karty, strażnika i podpowiedzi LiveKit.</summary>
     internal string GpuStats()
