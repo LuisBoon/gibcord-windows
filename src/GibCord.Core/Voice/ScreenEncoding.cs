@@ -14,6 +14,8 @@ public sealed class H264Params
     public List<byte[]> Sps { get; } = [];
     public List<byte[]> Pps { get; } = [];
     public bool Ready => Sps.Count > 0 && Pps.Count > 0;
+    /// <summary>Kodowanie entropii CAVLC (entropy_coding_mode_flag = 0 w PPS) — tylko wtedy wolno przepisać slice_type (bity przesuwają się o 4).</summary>
+    public bool Cavlc => Pps.Count > 0 && Pps.TrueForAll(p => H264AnnexB.PpsCavlc(p) == true);
     public void Clear() { Sps.Clear(); Pps.Clear(); }
 }
 
@@ -59,13 +61,23 @@ public static class H264AnnexB
     }
 
     /// <summary>
-    /// Ramka do wysłania przez LiveKit: bez AUD, SEI, wypełnienia i znaczników końca; przed każdą klatką IDR — SPS i PPS
-    /// (z tej ramki albo z pamięci <paramref name="ps"/>). Same SPS/PPS bez obrazu tylko trafiają do pamięci (zwraca null).
+    /// Ramka do wysłania przez LiveKit (także w rozmowie szyfrowanej): <b>każdy</b> NAL z 4-bajtowym kodem startu; bez AUD, SEI, wypełnienia
+    /// i znaczników końca; przed każdą klatką IDR — SPS i PPS (z tej ramki albo z pamięci <paramref name="ps"/>); w plastrze I z
+    /// first_mb_in_slice = 0 slice_type 7 → 2 (tylko CAVLC). Same SPS/PPS bez obrazu tylko trafiają do pamięci (zwraca null).
     /// <paramref name="key"/> = klatka kluczowa (IDR). Gdy przed pierwszą IDR nie było jeszcze SPS/PPS, ramka idzie bez nich
     /// (widz poprosi o następną klatkę kluczową).
+    /// <para>Dlaczego (gotowe H.264 + E2EE, badanie-gpu/e2ee/WYNIK.md): szyfrator LiveKit zostawia jawny początek ramki aż do nagłówka pierwszego
+    /// plastra i uwierzytelnia go w AES-GCM, a widz odbudowuje ramkę z 4-bajtowymi kodami startu przed odszyfrowaniem — 3-bajtowy kod u nadawcy
+    /// = żadna ramka się nie odszyfruje. Długie SEI przekręca 8-bitowy licznik jawnych bajtów (webrtc-sdk/webrtc#326), a przy slice_type 7
+    /// numer PPS wpada w szyfrogram i widz odrzuca klatki kluczowe (rust-sdks#1573).</para>
     /// </summary>
-    public static byte[]? Prepare(ReadOnlySpan<byte> au, H264Params ps, out bool key)
+    public static byte[]? Prepare(ReadOnlySpan<byte> au, H264Params ps, out bool key) => Prepare(au, ps, out key, out _);
+
+    /// <param name="clearBytes">Ile bajtów od początku ramki szyfrator LiveKit zostawi jawnych (do pierwszego plastra + 2). Licznik w libwebrtc
+    /// jest 8-bitowy — powyżej 255 ramka nie odszyfruje się u widzów (z SPS + PPS to kilkadziesiąt bajtów).</param>
+    public static byte[]? Prepare(ReadOnlySpan<byte> au, H264Params ps, out bool key, out int clearBytes)
     {
+        clearBytes = 0;
         key = false;
         var nals = Split(au);
         bool vcl = false, sps = false, pps = false;
@@ -84,9 +96,14 @@ public static class H264AnnexB
             }
         }
         if (!vcl) return null;
+        // slice_type 7 → 2 w plastrach I (przesunięcie bitów działa tylko przy CAVLC — Baseline, który ustawiamy w koderze)
+        var cavlc = ps.Cavlc;
+        var rewritten = new byte[]?[nals.Count];
+        for (var i = 0; i < nals.Count; i++)
+            if (cavlc && nals[i].Type is NalSlice or NalIdr) rewritten[i] = SliceType7To2(au.Slice(nals[i].Start, nals[i].Length));
         var size = 0;
         if (key) { foreach (var b in ps.Sps) size += 4 + b.Length; foreach (var b in ps.Pps) size += 4 + b.Length; }
-        foreach (var n in nals) if (Keep(n.Type)) size += 4 + n.Length;
+        for (var i = 0; i < nals.Count; i++) if (Keep(nals[i].Type)) size += 4 + (rewritten[i]?.Length ?? nals[i].Length);
         var o = new byte[size];
         var at = 0;
         if (key)
@@ -94,7 +111,12 @@ public static class H264AnnexB
             foreach (var b in ps.Sps) Put(b);
             foreach (var b in ps.Pps) Put(b);
         }
-        foreach (var n in nals) if (Keep(n.Type)) Put(au.Slice(n.Start, n.Length));
+        for (var i = 0; i < nals.Count; i++)
+        {
+            if (!Keep(nals[i].Type)) continue;
+            if (clearBytes == 0 && nals[i].Type is >= 1 and <= 5) clearBytes = at + 4 + 2; // jawne: wszystko przed plastrem, nagłówek NAL i 1 bajt plastra
+            Put(rewritten[i] ?? au.Slice(nals[i].Start, nals[i].Length));
+        }
         return o;
 
         void Put(ReadOnlySpan<byte> nal)
@@ -104,6 +126,83 @@ public static class H264AnnexB
         }
         // SPS i PPS już są na początku (przy IDR); bez AUD, SEI (dane kodera), końców sekwencji i wypełnienia
         static bool Keep(int t) => t is not (NalSps or NalPps or NalAud or NalSei or NalEndSeq or NalEndStream or NalFiller);
+    }
+
+    /// <summary>
+    /// Plaster z first_mb_in_slice = 0 i slice_type = 7 (bajt po nagłówku NAL = 0x88: „1” + „0001000”) → slice_type = 2 („011”, też plaster I).
+    /// Nagłówek skraca się o 4 bity, więc numer PPS trafia do jawnego bajtu (obejście rust-sdks#1573). Reszta bitów przesunięta o 4 w lewo,
+    /// potem znowu bajty 03 (emulation prevention). Tylko CAVLC — przy CABAC dane plastra są wyrównane do bajtu. Null = nic do zmiany.
+    /// </summary>
+    public static byte[]? SliceType7To2(ReadOnlySpan<byte> nal)
+    {
+        if (nal.Length < 4 || (nal[0] & 0x1f) is not (NalSlice or NalIdr) || nal[1] != 0x88) return null;
+        var rbsp = Unescape(nal[1..]);
+        var n = rbsp.Length - 1; // bity po bajcie 0x88
+        var o = new byte[n + 1];
+        o[0] = (byte)(0xB0 | (rbsp[1] >> 4)); // „1” first_mb = 0, „011” slice_type = 2, potem pierwsze 4 bity reszty
+        for (var i = 1; i < n; i++) o[i] = (byte)((rbsp[i] << 4) | (rbsp[i + 1] >> 4));
+        o[n] = (byte)(rbsp[n] << 4);
+        var len = o.Length;
+        while (len > 1 && o[len - 1] == 0) len--; // bit stopu (rbsp_stop_one_bit) zostaje w ostatnim bajcie
+        if ((o[len - 1] & 0xff) == 0) return null;
+        return [nal[0], .. Escape(o.AsSpan(0, len))];
+    }
+
+    /// <summary>entropy_coding_mode_flag z PPS (false = CAVLC); null = PPS nie do odczytania.</summary>
+    public static bool? PpsCavlc(ReadOnlySpan<byte> pps)
+    {
+        if (pps.Length < 2 || (pps[0] & 0x1f) != NalPps) return null;
+        var r = Unescape(pps[1..]);
+        var bit = 0;
+        if (Ue(r, ref bit) is null || Ue(r, ref bit) is null) return null; // pic_parameter_set_id, seq_parameter_set_id
+        if (bit >= r.Length * 8) return null;
+        return ((r[bit >> 3] >> (7 - (bit & 7))) & 1) == 0;
+    }
+
+    /// <summary>Liczba Exp-Golomb bez znaku (ue(v)) od bitu <paramref name="bit"/>.</summary>
+    public static uint? Ue(ReadOnlySpan<byte> r, ref int bit)
+    {
+        var zeros = 0;
+        while (true)
+        {
+            if (bit >= r.Length * 8 || zeros > 31) return null;
+            var b = (r[bit >> 3] >> (7 - (bit & 7))) & 1; bit++;
+            if (b == 1) break;
+            zeros++;
+        }
+        uint v = 0;
+        for (var i = 0; i < zeros; i++)
+        {
+            if (bit >= r.Length * 8) return null;
+            v = (v << 1) | (uint)((r[bit >> 3] >> (7 - (bit & 7))) & 1); bit++;
+        }
+        return (uint)((1L << zeros) - 1 + v);
+    }
+
+    /// <summary>NAL → RBSP: bez bajtów 03 po dwóch zerach (emulation prevention).</summary>
+    public static byte[] Unescape(ReadOnlySpan<byte> d)
+    {
+        var o = new byte[d.Length]; var n = 0; var zeros = 0;
+        foreach (var x in d)
+        {
+            if (zeros >= 2 && x == 3) { zeros = 0; continue; }
+            o[n++] = x;
+            zeros = x == 0 ? zeros + 1 : 0;
+        }
+        return n == o.Length ? o : o[..n];
+    }
+
+    /// <summary>RBSP → NAL: bajt 03 przed 00, 01, 02, 03 po dwóch zerach.</summary>
+    public static byte[] Escape(ReadOnlySpan<byte> d)
+    {
+        var o = new List<byte>(d.Length + 16); var zeros = 0;
+        foreach (var x in d)
+        {
+            if (zeros >= 2 && x <= 3) { o.Add(3); zeros = 0; }
+            o.Add(x);
+            zeros = x == 0 ? zeros + 1 : 0;
+        }
+        return [.. o];
     }
 }
 
@@ -118,18 +217,18 @@ public static class ScreenEncoderChoice
     public const int MaxFailures = 2;
 
     /// <summary>Powody drogi procesorem (pole „koderPowod” w raporcie transmisji).</summary>
-    public const string ReasonSetting = "ustawienie", ReasonEncrypted = "szyfrowanie", ReasonFailures = "karta-zawiodla",
-        ReasonNoEncoder = "brak-kodera", ReasonInitFailed = "blad-startu", ReasonCrashed = "awaria", ReasonAuto = "auto";
+    public const string ReasonSetting = "ustawienie", ReasonFailures = "karta-zawiodla",
+        ReasonNoEncoder = "brak-kodera", ReasonInitFailed = "blad-startu", ReasonCrashed = "awaria", ReasonAuto = "auto",
+        ReasonLongHeader = "naglowek-za-dlugi";
 
     /// <summary>
-    /// Przed transmisją: „Zawsze procesor” → procesor; rozmowa szyfrowana → procesor (gotowe H.264 + E2EE w Livekit.Rtc.Dotnet 0.1.8
-    /// nie daje się odszyfrować u widzów); karta zawiodła już <see cref="MaxFailures"/> razy → procesor; inaczej próbujemy karty.
-    /// Brak kodera sprzętowego albo błąd startu rozstrzyga dopiero próba (wtedy też procesor).
+    /// Przed transmisją: „Zawsze procesor” → procesor; karta zawiodła już <see cref="MaxFailures"/> razy (na tym komputerze w tej wersji) → procesor;
+    /// inaczej próbujemy karty — także w rozmowie szyfrowanej (gotowe H.264 po <see cref="H264AnnexB.Prepare(ReadOnlySpan{byte}, H264Params, out bool)"/>
+    /// odszyfrowuje się u widzów). Brak kodera sprzętowego albo błąd startu rozstrzyga dopiero próba (wtedy też procesor).
     /// </summary>
-    public static ScreenEncoderDecision Decide(string? pref, bool encrypted, int gpuFailures)
+    public static ScreenEncoderDecision Decide(string? pref, int gpuFailures)
     {
         if (pref == Cpu) return new(false, ReasonSetting);
-        if (encrypted) return new(false, ReasonEncrypted);
         if (gpuFailures >= MaxFailures) return new(false, ReasonFailures);
         return new(true, ReasonAuto);
     }

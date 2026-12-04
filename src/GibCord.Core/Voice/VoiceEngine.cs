@@ -812,13 +812,13 @@ public sealed class VoiceEngine : IAsyncDisposable
     /// <summary>
     /// 6.10: transmisja z GOTOWYM H.264 — koduje karta graficzna w oknie (Media Foundation), tu tylko publikacja (EncodedVideoSource,
     /// jedna warstwa, bez simulcastu). Zwraca obiekt, któremu okno podaje ramki i od którego bierze prośby o klatkę kluczową i przepływność.
-    /// W rozmowie szyfrowanej NIE wolno (Livekit.Rtc.Dotnet 0.1.8: gotowe H.264 + E2EE nie daje się odszyfrować) — wyjątek, okno zostaje przy procesorze.
+    /// W rozmowie szyfrowanej szyfruje LiveKit (jak każdą ścieżkę) — ramki muszą przejść przez <see cref="H264AnnexB.Prepare(ReadOnlySpan{byte}, H264Params, out bool)"/>
+    /// (4-bajtowe kody startu, bez AUD/SEI, slice_type 2), inaczej widzowie ich nie odszyfrują.
     /// </summary>
     public async Task<EncodedScreen?> StartEncodedScreenShare(int width, int height, int fps, bool withAudio)
     {
         var room = _room;
         if (room?.LocalParticipant is not { } lp) return null;
-        if (_e2ee is not null) throw new InvalidOperationException("rozmowa szyfrowana — gotowe H.264 tylko bez szyfrowania");
         await StopScreenShare().ConfigureAwait(false);
         var src = new EncodedVideoSource(width, height);
         var enc = new EncodedScreen(this, src, width, height);
@@ -844,7 +844,7 @@ public sealed class VoiceEngine : IAsyncDisposable
     internal bool IsCurrent(EncodedScreen e) => ReferenceEquals(_screenEncoded, e);
 
     /// <summary>
-    /// 6.10: koder karty zawiódł w trakcie (reset sterownika, przełączenie karty) albo rozmowa stała się szyfrowana — ta sama transmisja
+    /// 6.10: koder karty zawiódł w trakcie (reset sterownika, przełączenie karty, strażnik) — ta sama transmisja
     /// idzie dalej procesorem: nowa ścieżka obrazu (dzisiejsza droga, OpenH264), dźwięk ekranu zostaje. Zwraca funkcję na klatki BGRA.
     /// </summary>
     public async Task<Action<byte[], int, int>?> ScreenToCpu(int width, int height, int fps)

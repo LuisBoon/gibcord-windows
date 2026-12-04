@@ -751,7 +751,7 @@ public sealed partial class SettingsPage : Grid
         mode.SelectedIndex = ScreenEncoderChoice.Normalize(p.StreamEncoder) == ScreenEncoderChoice.Cpu ? 1 : 0;
         mode.SelectionChanged += (_, _) => { p.StreamEncoder = mode.SelectedIndex == 1 ? ScreenEncoderChoice.Cpu : ScreenEncoderChoice.Auto; p.Save(); };
         var items = new List<UIElement?> { Label("Transmisja ekranu"), mode,
-            U.T("Karta graficzna koduje obraz bez obciążania procesora — gra i transmisja chodzą płynniej. Gdy karta nie da rady albo rozmowa jest szyfrowana, GibCord sam przechodzi na procesor. Zmiana działa od następnej transmisji.", 11.5, null, Theme.Mu2, wrap: true) };
+            U.T("Karta graficzna koduje obraz bez obciążania procesora — gra i transmisja chodzą płynniej, także w rozmowach szyfrowanych. Gdy karta nie da rady, GibCord sam przechodzi na procesor. Zmiana działa od następnej transmisji.", 11.5, null, Theme.Mu2, wrap: true) };
         if (_sh.W.Screen is { Encoder: { } e } sc)
             items.Add(U.T($"{(sc.Active ? "Teraz" : "Ostatnio")}: {e.Label}{(e.Gpu ? (e.Impl is { } i ? " — " + i.Replace("MF: ", "") : "") : " — " + StreamEncoderInfo.ReasonText(e.Reason))}", 12, U.Semi, e.Gpu ? Theme.Green : Theme.Mu, wrap: true));
         if (ScreenShare.GpuFailures >= ScreenEncoderChoice.MaxFailures && ScreenEncoderChoice.Normalize(p.StreamEncoder) == ScreenEncoderChoice.Auto)

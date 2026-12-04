@@ -60,10 +60,10 @@ public sealed record StreamEncoderInfo(string Path, string? Impl, bool? Hw, stri
     {
         null or "" or ScreenEncoderChoice.ReasonAuto => "zwykła droga",
         ScreenEncoderChoice.ReasonSetting => "ustawienie „Zawsze procesor”",
-        ScreenEncoderChoice.ReasonEncrypted => "rozmowa szyfrowana",
         ScreenEncoderChoice.ReasonFailures => "karta dwa razy zawiodła na tym komputerze",
         ScreenEncoderChoice.ReasonNoEncoder => "karta bez sprzętowego kodera H.264",
         ScreenEncoderChoice.ReasonInitFailed => "karta nie ruszyła",
+        var r when r.StartsWith(ScreenEncoderChoice.ReasonLongHeader) => "nagłówek ramki za długi do szyfrowania",
         _ => "karta przestała kodować w trakcie",
     };
 }
@@ -72,8 +72,8 @@ public sealed record StreamEncoderInfo(string Path, string? Impl, bool? Hw, stri
 /// Transmisja ekranu albo okna: systemowe okienko wyboru (Windows.Graphics.Capture), klatki BGRA → serwer głosu.
 /// Bez wstrzykiwania się w gry; działa z każdym oknem, które Windows pozwala nagrać.
 /// 6.10: domyślnie koduje karta graficzna (GpuEncoder: tekstura → procesor wideo → sprzętowy koder H.264 → gotowe H.264 do LiveKit);
-/// dzisiejsza droga procesorem zostaje bez zmian jako zapas — rozmowy szyfrowane, brak kodera, błąd startu, awaria albo zawieszenie w trakcie
-/// (strażnik), ustawienie „Zawsze procesor”, dwie awarie na tym komputerze w tej wersji.
+/// dzisiejsza droga procesorem zostaje bez zmian jako zapas — brak kodera, błąd startu, awaria albo zawieszenie w trakcie (strażnik),
+/// ustawienie „Zawsze procesor”, dwie awarie na tym komputerze w tej wersji. Rozmowy szyfrowane też idą kartą (ramki po H264AnnexB.Prepare).
 /// </summary>
 public sealed class ScreenShare : IDisposable
 {
@@ -159,9 +159,8 @@ public sealed class ScreenShare : IDisposable
             _tw = w; _th = h; _quality = quality;
             fps = Math.Clamp(fps, 5, 60);
             _frameMs = 1000 / fps;
-            // 6.10: najpierw karta graficzna (gotowe H.264); gdy nie wolno albo się nie da — dzisiejsza droga procesorem
-            var encrypted = _c.Voice.Encrypted || _c.CallEncrypted(_c.VoiceChannelId);
-            var choice = ScreenEncoderChoice.Decide(App.Prefs.StreamEncoder, encrypted, GpuFailures);
+            // 6.10: najpierw karta graficzna (gotowe H.264, także w rozmowach szyfrowanych); gdy nie wolno albo się nie da — dzisiejsza droga procesorem
+            var choice = ScreenEncoderChoice.Decide(App.Prefs.StreamEncoder, GpuFailures);
             if (choice.Reason == ScreenEncoderChoice.ReasonFailures) App.Log($"Transmisja: karta zawiodła {GpuFailures} razy na tym komputerze w wersji {Updater.Version} — koduje procesor");
             var why = choice.Gpu ? await StartGpu(w, h, fps, withAudio) : choice.Reason;
             if (_sink is null)
@@ -290,9 +289,11 @@ public sealed class ScreenShare : IDisposable
             var sink = _sink;
             if (sink is null || !ReferenceEquals(enc, _genc)) return; // stary koder po zmianie rozmiaru / przejściu na procesor
             _wd?.Output(au, Environment.TickCount64);
-            byte[]? data; bool key;
-            lock (_ps) data = H264AnnexB.Prepare(au, _ps, out key);
+            byte[]? data; bool key; int clear;
+            lock (_ps) data = H264AnnexB.Prepare(au, _ps, out key, out clear);
             if (data is null) return;
+            // szyfrowanie LiveKit liczy jawny początek ramki w 8 bitach — dłuższy nagłówek = ramki nie do odszyfrowania u widzów
+            if (clear > 255 && _c.Voice.Encrypted) { ToCpu(ScreenEncoderChoice.ReasonLongHeader + $": {clear} B", failure: true); return; }
             if (key && _rate is { } r) lock (r) r.KeyProduced(Environment.TickCount64);
             sink.Push(data, enc.Width, enc.Height, key, time100ns / 10);
         }
@@ -317,8 +318,6 @@ public sealed class ScreenShare : IDisposable
                 return;
             }
             if (_size.Width < 16 || _size.Height < 16) return; // zminimalizowane okno
-            // rozmowa stała się szyfrowana → procesor (gotowe H.264 + E2EE w Livekit.Rtc.Dotnet 0.1.8 nie daje się odszyfrować)
-            if (_c.Voice.Encrypted) { ToCpu(ScreenEncoderChoice.ReasonEncrypted, failure: false); return; }
             if (enc.Failure is { } f) throw f;
             var (tw, th) = Fit(_size.Width, _size.Height, _quality);
             if ((tw != enc.Width || th != enc.Height || enc.Fps != Fps) && (_reinitNow || now - _resizeAt > 700))
@@ -377,7 +376,7 @@ public sealed class ScreenShare : IDisposable
     }
 
     /// <summary>
-    /// Karta przestała kodować (wyjątek, strażnik) albo rozmowa stała się szyfrowana — ta sama transmisja dalej procesorem,
+    /// Karta przestała kodować (wyjątek, strażnik, za długi nagłówek w rozmowie szyfrowanej) — ta sama transmisja dalej procesorem,
     /// bez ponownego wybierania okna. Po awarii: 720p i najwyżej 30 kl/s (procesor bywa słaby) i krótka informacja.
     /// </summary>
     void ToCpu(string why, bool failure)

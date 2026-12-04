@@ -103,13 +103,12 @@ public sealed class ScreenEncodingTests
     [Fact]
     public void WyborDrogi()
     {
-        Assert.Equal(new ScreenEncoderDecision(true, "auto"), ScreenEncoderChoice.Decide("auto", false, 0));
-        Assert.Equal(new ScreenEncoderDecision(true, "auto"), ScreenEncoderChoice.Decide(null, false, 1));
-        Assert.Equal(new ScreenEncoderDecision(false, "ustawienie"), ScreenEncoderChoice.Decide("cpu", false, 0));
-        Assert.Equal(new ScreenEncoderDecision(false, "ustawienie"), ScreenEncoderChoice.Decide("cpu", true, 5));
-        // gotowe H.264 + szyfrowanie w Livekit.Rtc.Dotnet 0.1.8 nie daje się odszyfrować → procesor
-        Assert.Equal(new ScreenEncoderDecision(false, "szyfrowanie"), ScreenEncoderChoice.Decide("auto", true, 0));
-        Assert.Equal(new ScreenEncoderDecision(false, "karta-zawiodla"), ScreenEncoderChoice.Decide("auto", false, ScreenEncoderChoice.MaxFailures));
+        Assert.Equal(new ScreenEncoderDecision(true, "auto"), ScreenEncoderChoice.Decide("auto", 0));
+        Assert.Equal(new ScreenEncoderDecision(true, "auto"), ScreenEncoderChoice.Decide(null, 1));
+        Assert.Equal(new ScreenEncoderDecision(false, "ustawienie"), ScreenEncoderChoice.Decide("cpu", 0));
+        Assert.Equal(new ScreenEncoderDecision(false, "ustawienie"), ScreenEncoderChoice.Decide("cpu", 5));
+        // rozmowy szyfrowane też kartą (ramki po H264AnnexB.Prepare odszyfrowują się u widzów) — szyfrowanie nie jest już powodem
+        Assert.Equal(new ScreenEncoderDecision(false, "karta-zawiodla"), ScreenEncoderChoice.Decide("auto", ScreenEncoderChoice.MaxFailures));
         Assert.Equal("auto", ScreenEncoderChoice.Normalize("cokolwiek"));
         Assert.Equal("auto", ScreenEncoderChoice.Normalize(null));
         Assert.Equal("cpu", ScreenEncoderChoice.Normalize("cpu"));
@@ -117,6 +116,128 @@ public sealed class ScreenEncodingTests
         Assert.Equal("NVIDIA", ScreenEncoderChoice.Vendor("ven_10de"));
         Assert.Equal("Intel", ScreenEncoderChoice.Vendor("VEN_8086"));
         Assert.Equal("", ScreenEncoderChoice.Vendor(null));
+    }
+
+    // ───────── 6.10: przeróbka ramek pod szyfrowanie LiveKit (badanie-gpu/e2ee/WYNIK.md) ─────────
+
+    static readonly byte[] Pps264Baseline = [0x68, 0xce, 0x38, 0x80]; // x264 Baseline: entropy_coding_mode_flag = 0 (CAVLC)
+    static readonly byte[] Pps264High = [0x68, 0xee, 0x3c, 0x80];     // typowe High: CABAC
+
+    /// <summary>Prawdziwa pierwsza ramka z próby E2EE (x264 720p Baseline): AUD, SPS, PPS, długie SEI i 6 plastrów IDR z 3-bajtowymi kodami startu.</summary>
+    static byte[] RealIdr() => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dane", "idr-720p-x264.h264"));
+
+    /// <summary>Długości kodów startu w kolejności NAL-i (3 albo 4).</summary>
+    static List<int> StartCodes(byte[] d)
+    {
+        var r = new List<int>();
+        for (var i = 0; i + 2 < d.Length; i++)
+            if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1) { r.Add(i > 0 && d[i - 1] == 0 ? 4 : 3); i += 2; }
+        return r;
+    }
+
+    static List<bool> Bits(ReadOnlySpan<byte> rbsp)
+    {
+        var b = new List<bool>(rbsp.Length * 8);
+        foreach (var x in rbsp) for (var k = 7; k >= 0; k--) b.Add(((x >> k) & 1) == 1);
+        while (b.Count > 0 && !b[^1]) b.RemoveAt(b.Count - 1); // do bitu stopu włącznie
+        return b;
+    }
+
+    [Fact]
+    public void PrawdziwaRamkaX264MaKrotkieKodyStartuIDlugieSei()
+    {
+        var au = RealIdr();
+        var nals = H264AnnexB.Split(au);
+        Assert.Equal([9, 7, 8, 6, 5, 5, 5, 5, 5, 5], nals.Select(n => n.Type));
+        Assert.Contains(3, StartCodes(au));                          // tego nie odszyfruje żaden widz
+        Assert.True(nals.First(n => n.Type == 5).Start > 255);       // SEI przekręca 8-bitowy licznik jawnych bajtów
+        Assert.Equal(0x88, au[nals.First(n => n.Type == 5).Start + 1]); // slice_type 7
+    }
+
+    [Fact]
+    public void PrzerobkaPodSzyfrowanieNaPrawdziwejRamce()
+    {
+        var au = RealIdr();
+        var src = H264AnnexB.Split(au);
+        var ps = new H264Params();
+        var o = H264AnnexB.Prepare(au, ps, out var key, out var clear)!;
+        Assert.True(key);
+        Assert.True(ps.Cavlc);
+        var nals = H264AnnexB.Split(o);
+        // (2) bez AUD i SEI; SPS i PPS przed plastrami
+        Assert.Equal([7, 8, 5, 5, 5, 5, 5, 5], nals.Select(n => n.Type));
+        // (1) każdy kod startu 4-bajtowy
+        Assert.All(StartCodes(o), l => Assert.Equal(4, l));
+        Assert.Equal(nals.Count, StartCodes(o).Count);
+        // jawny początek krótki (SPS + PPS), daleko od granicy 255
+        Assert.Equal(nals[2].Start + 2, clear);
+        Assert.InRange(clear, 10, 80);
+        // (3) pierwszy plaster: first_mb = 0, slice_type 7 → 2, pps_id = 0 już w jawnym bajcie; reszta bitów ta sama
+        var before = H264AnnexB.Unescape(au.AsSpan(src[4].Start + 1, src[4].Length - 1));
+        var after = H264AnnexB.Unescape(o.AsSpan(nals[2].Start + 1, nals[2].Length - 1));
+        Assert.Equal(0xB8, o[nals[2].Start + 1]);
+        Assert.Equal(au[src[4].Start], o[nals[2].Start]); // nagłówek NAL bez zmian
+        int bit = 0;
+        Assert.Equal(0u, H264AnnexB.Ue(after, ref bit));   // first_mb_in_slice
+        Assert.Equal(2u, H264AnnexB.Ue(after, ref bit));   // slice_type
+        Assert.Equal(0u, H264AnnexB.Ue(after, ref bit));   // pic_parameter_set_id
+        Assert.True(bit <= 8, "pps_id musi się kończyć w pierwszym bajcie plastra (jawnym)");
+        var bb = Bits(before); var ba = Bits(after);
+        Assert.Equal(bb.Count - 4, ba.Count);
+        Assert.Equal(bb.Skip(8), ba.Skip(4));
+        // pozostałe plastry (first_mb ≠ 0) bez zmian, bajt w bajt
+        for (var i = 3; i < nals.Count; i++)
+            Assert.Equal(au.AsSpan(src[i + 2].Start, src[i + 2].Length).ToArray(), o.AsSpan(nals[i].Start, nals[i].Length).ToArray());
+    }
+
+    [Fact]
+    public void PrzepisanieSliceTypeTylkoGdyTrzeba()
+    {
+        Assert.True(H264AnnexB.PpsCavlc(Pps264Baseline));
+        Assert.False(H264AnnexB.PpsCavlc(Pps264High));
+        Assert.Null(H264AnnexB.PpsCavlc([0x68]));
+        // plaster P (slice_type 5) i plaster I od makrobloku > 0 — bez zmian
+        Assert.Null(H264AnnexB.SliceType7To2([0x41, 0x9a, 0x02, 0x80]));
+        Assert.Null(H264AnnexB.SliceType7To2([0x65, 0x00, 0x50, 0x80]));
+        Assert.Null(H264AnnexB.SliceType7To2([0x67, 0x88, 0x84, 0x80])); // to nie plaster
+        // CABAC (PPS High): bity plastra są wyrównane do bajtu — nie wolno przesuwać
+        var ps = new H264Params();
+        var idr = Au([0x67, 0x64, 0x00, 0x1f], Pps264High, [0x65, 0x88, 0x84, 0x00, 0x21, 0x80]);
+        var o = H264AnnexB.Prepare(idr, ps, out _)!;
+        Assert.False(ps.Cavlc);
+        Assert.Equal(0x88, o[H264AnnexB.Split(o)[2].Start + 1]);
+        // CAVLC: przepisane, także plaster I w ramce bez IDR (NAL 1)
+        ps = new H264Params();
+        H264AnnexB.Prepare(Au([0x67, 0x42, 0xc0, 0x1f], Pps264Baseline, [0x65, 0x88, 0x84, 0x21, 0x80]), ps, out _);
+        var intra = H264AnnexB.Prepare(Au([0x41, 0x88, 0x84, 0x21, 0x80]), ps, out var key)!;
+        Assert.False(key);
+        Assert.Equal(0xB8, intra[5]);
+    }
+
+    [Fact]
+    public void OchronaPrzedUdawanymKodemStartuPoPrzesunieciu()
+    {
+        // po przesunięciu o 4 bity powstają bajty 00 00 0x — muszą dostać bajt 03, a odczyt (Unescape) daje te same bity
+        byte[] nal = [0x65, 0x88, 0x80, 0x00, 0x00, 0x03, 0x01, 0x00, 0x00, 0x03, 0x00, 0x10, 0x80];
+        var o = H264AnnexB.SliceType7To2(nal)!;
+        for (var i = 3; i < o.Length; i++) Assert.False(o[i - 3] == 0 && o[i - 2] == 0 && o[i - 1] <= 2 && i - 1 > 0, $"udawany kod startu na {i - 3}");
+        var b0 = Bits(H264AnnexB.Unescape(nal.AsSpan(1))); var b1 = Bits(H264AnnexB.Unescape(o.AsSpan(1)));
+        Assert.Equal(b0.Skip(8), b1.Skip(4));
+        Assert.Equal(H264AnnexB.Escape(H264AnnexB.Unescape(nal.AsSpan(1))), nal[1..]);
+    }
+
+    /// <summary>Do sprawdzenia ręcznego (ffmpeg -f framemd5): GC_H264_DUMP_SRC=plik.h264 GC_H264_DUMP=wynik.h264 — cały plik po przeróbce.</summary>
+    [Fact]
+    public void ZrzutPrzerobionegoStrumienia()
+    {
+        var srcPath = Environment.GetEnvironmentVariable("GC_H264_DUMP_SRC"); var dst = Environment.GetEnvironmentVariable("GC_H264_DUMP");
+        if (string.IsNullOrEmpty(srcPath) || string.IsNullOrEmpty(dst)) return;
+        var all = File.ReadAllBytes(srcPath);
+        var aud = H264AnnexB.Split(all).Where(n => n.Type == H264AnnexB.NalAud).Select(n => n.Start - 4).ToList();
+        aud.Add(all.Length);
+        var ps = new H264Params();
+        using var f = File.Create(dst);
+        foreach (var (a, b) in aud.Zip(aud.Skip(1))) if (H264AnnexB.Prepare(all.AsSpan(Math.Max(0, a), b - Math.Max(0, a)), ps, out _) is { } o) f.Write(o);
     }
 
     [Fact]
@@ -261,8 +382,8 @@ public sealed class ScreenEncodingTests
         Assert.Equal((1, "6.10.0"), GpuFailMemory.Record(7, "6.9.2", "6.10.0"));
         var (n, v) = GpuFailMemory.Record(1, "6.10.0", "6.10.0");
         Assert.Equal(2, n);
-        Assert.False(ScreenEncoderChoice.Decide("auto", false, GpuFailMemory.Count(n, v, "6.10.0")).Gpu);
-        Assert.True(ScreenEncoderChoice.Decide("auto", false, GpuFailMemory.Count(n, v, "6.10.1")).Gpu);
+        Assert.False(ScreenEncoderChoice.Decide("auto", GpuFailMemory.Count(n, v, "6.10.0")).Gpu);
+        Assert.True(ScreenEncoderChoice.Decide("auto", GpuFailMemory.Count(n, v, "6.10.1")).Gpu);
     }
 
     [Fact]
@@ -410,18 +531,65 @@ public sealed class EncodedScreenTests
         Assert.NotEqual("LiveKit pre-encoded passthrough", sample2?.Impl);
     }
 
-    /// <summary>Rozmowa szyfrowana: gotowe H.264 odmówione (biblioteka 0.1.8 — widzowie by go nie odszyfrowali), okno wraca do procesora.</summary>
+    /// <summary>
+    /// 6.10: rozmowa szyfrowana (E2EE) z GOTOWYM H.264. Plik z x264 ma 3-bajtowe kody startu, SEI i slice_type 7 — bez przeróbki
+    /// (H264AnnexB.Prepare) żaden widz by go nie odszyfrował. Ola i Ania (spóźniona — klatka kluczowa po prośbie) mają klucz rozmowy
+    /// i widzą obraz, Kuba ma inny klucz i nie widzi nic. Szyfruje sam LiveKit (ścieżka jest GCM), my tylko przerabiamy ramki.
+    /// </summary>
     [VoiceFact]
-    public async Task SzyfrowanaRozmowaBezGotowegoH264()
+    public async Task SzyfrowanaRozmowaGotoweH264()
     {
+        var frames = Frames(Path.Combine(AppContext.BaseDirectory, "Dane", "ekran-320x180.h264"));
         var cid = Random.Shared.NextInt64(100000, 999999);
-        await using var jan = new VoiceEngine();
         var key = new GibCord.Core.E2ee.E2eeKey(GibCord.Core.E2ee.E2eeCrypto.NewCallKey(), 0);
+        var wrong = new GibCord.Core.E2ee.E2eeKey(GibCord.Core.E2ee.E2eeCrypto.NewCallKey(), 0);
+        await using var jan = new VoiceEngine();
+        await using var ola = new VoiceEngine();
+        await using var ania = new VoiceEngine();
+        await using var kuba = new VoiceEngine();
         await jan.ConnectAsync(Media(cid, "41", "Jan") with { E2ee = true }, 64, true, false, default, key);
-        Assert.True(jan.Encrypted);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => jan.StartEncodedScreenShare(320, 180, 15, false));
-        Assert.False(jan.ScreenSharing);
-        Assert.NotNull(await jan.StartScreenShare(320, 180, 15, false));
-        Assert.True(jan.ScreenSharing);
+        await ola.ConnectAsync(Media(cid, "42", "Ola") with { E2ee = true }, 64, true, false, default, key);
+        await kuba.ConnectAsync(Media(cid, "43", "Kuba") with { E2ee = true }, 64, true, false, default, wrong);
+        Assert.True(jan.Encrypted && ola.Encrypted && kuba.Encrypted);
+        var sink = await jan.StartEncodedScreenShare(320, 180, 15, false);
+        Assert.NotNull(sink);
+        ola.Watch(41); kuba.Watch(41);
+        var ps = new H264Params();
+        var rate = new EncoderRate(VoiceEngine.ScreenBitrate(320, 180, 15), 15);
+        long keyReq = 0, maxClear = 0; var i = 0;
+        using var cts = new CancellationTokenSource();
+        var t0 = Environment.TickCount64;
+        var feed = Task.Run(async () =>
+        {
+            long n = 0;
+            while (!cts.IsCancellationRequested)
+            {
+                var now = Environment.TickCount64;
+                var fb = sink!.TakeFeedback();
+                if (fb.Key) keyReq++;
+                if (rate.OnFeedback(fb.Key, fb.Bps, fb.Fps, now).Key) while (!H264AnnexB.HasIdr(frames[i % frames.Count])) i++;
+                var data = H264AnnexB.Prepare(frames[i % frames.Count], ps, out var k, out var clear);
+                i++;
+                if (data is not null) { sink.Push(data, 320, 180, k, (now - t0) * 1000); maxClear = Math.Max(maxClear, clear); }
+                n++;
+                var due = t0 + n * 66 - Environment.TickCount64;
+                if (due > 0) await Task.Delay((int)due);
+            }
+        });
+        long seenO = 0, gotO = 0, seenA = 0, gotA = 0, seenK = 0, gotK = 0;
+        var okO = await Until(() => (gotO += Decoded(ola, 41, ref seenO)) >= 15, 20000);
+        await ania.ConnectAsync(Media(cid, "44", "Ania") with { E2ee = true }, 64, true, false, default, key);
+        ania.Watch(41);
+        var okA = await Until(() => (gotA += Decoded(ania, 41, ref seenA)) >= 10, 20000);
+        await Until(() => (gotK += Decoded(kuba, 41, ref seenK)) > 0, 3000); // Kuba (zły klucz) przez ten czas nic
+        var dbg = $"\nJan: {jan.E2eeDebug()}\nOla: {ola.E2eeDebug()}\nKuba: {kuba.E2eeDebug()}";
+        cts.Cancel();
+        await feed;
+        await jan.StopScreenShare();
+        Assert.True(okO, $"Ola (dobry klucz) nie widzi szyfrowanego gotowego H.264: {gotO} klatek, przyjętych {sink!.Accepted}, stan {ola.CryptStateOf(41)}{dbg}");
+        Assert.True(okA, $"Ania (później, dobry klucz) nie widzi obrazu: {gotA} klatek, prośby o IDR {keyReq}, stan {ania.CryptStateOf(41)}{dbg}");
+        Assert.Equal(0, gotK);
+        Assert.NotEqual(LiveKit.Proto.EncryptionState.Ok, kuba.CryptStateOf(41));
+        Assert.InRange(maxClear, 1, 255);
     }
 }
