@@ -26,6 +26,21 @@ public sealed class StreamProbeTests
         Assert.Null(StreamProbe.Read([Out(1000, 30, 500_000, 1080, 0, 0)], send: false)); // odbiór szuka inbound-rtp
     }
 
+    /// <summary>6.10: czas statystyk z biblioteki LiveKit dla .NET jest w mikrosekundach (sprawdzone na żywo: ~2 071 736 na 2,07 s).</summary>
+    [Fact]
+    public void CzasWMikrosekundachZBiblioteki()
+    {
+        const double t0 = 1796349087763234; // tyle podała biblioteka w próbie
+        var p = new StreamProbe(true, null, 0);
+        Dictionary<string, object?>? rep = null;
+        for (var i = 0; i <= 16; i++) { p.Add(StreamProbe.Read([Codec("video/H264"), Out(t0 + i * 2_000_000, (ulong)(i * 60), (ulong)(i * 2_000_000), 1080, 0, 0)], true)!, i * 2000, null, out var r); rep ??= r; }
+        Assert.NotNull(rep); // podsumowanie co 30 s
+        Assert.Equal(32.0, rep!["sec"]);
+        Assert.Equal(30.0, rep["fps"]);
+        Assert.Equal(8000L, rep["kbps"]);
+        Assert.InRange(p.Window.Sum(x => x.Dt), 6, 10); // okno czujnika: ok. 8 s, a nie tysiące
+    }
+
     [Fact]
     public void ProcesorNieNadaza()
     {

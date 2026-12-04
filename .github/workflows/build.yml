@@ -96,7 +96,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force zrzuty | Out-Null
-          foreach ($v in 'chat','dm','friends','login','updating','switcher','profile','voice','thread','emoji','search','dmcall','settings','srvsettings','watch','srvroles','srvmembers','setapp','inbox','compact','overlay','adminsys','adminstats','adminact','adminmail','later','imgedit','accounts','loginacc','menu','confirm','setgames','bots','screenpick','fields','dropdown','calendar','timepick','files','tray','forest','srvroles2','winter','winterlogin','wrapcard','wrapped','wrapped2','wrapped3','stage','board','kalambury','kalambury2','kalkoniec','vfx','radio','profil64','setprofil','most','srvmost','e2ee','e2eekod','setdata','help','terms','loginmail','register','kanale2ee','kanalszyfr','glos') {
+          foreach ($v in 'chat','dm','friends','login','updating','switcher','profile','voice','thread','emoji','search','dmcall','settings','srvsettings','watch','srvroles','srvmembers','setapp','inbox','compact','overlay','adminsys','adminstats','adminact','adminmail','later','imgedit','accounts','loginacc','menu','confirm','setgames','bots','screenpick','fields','dropdown','calendar','timepick','files','tray','forest','srvroles2','winter','winterlogin','wrapcard','wrapped','wrapped2','wrapped3','stage','board','kalambury','kalambury2','kalkoniec','vfx','radio','profil64','setprofil','most','srvmost','e2ee','e2eekod','setdata','help','terms','loginmail','register','kanale2ee','kanalszyfr','glos','setglos') {
             $out = Join-Path $pwd "zrzuty\$v.png"
             $p = Start-Process -FilePath publish\GibCord.exe -ArgumentList '--demo','--view',$v,'--screenshot',"`"$out`"" -PassThru
             if (-not $p.WaitForExit(45000)) { $p.Kill(); Write-Host "::warning::Zrzut ${v} - przekroczony czas" }
@@ -187,6 +187,45 @@ jobs:
           $wynik = Get-Content $log -Encoding utf8 | Where-Object { $_ -match 'Przebudowy: |Widok główny: ' } | Select-Object -Last 8
           $wynik | ForEach-Object { Write-Host $_ }
           if (-not ($wynik -match 'Przebudowy: OK')) { throw 'Próba wycieku: po przebudowach widoku przybyło obsług zdarzeń (albo próba się nie odbyła)' }
+
+      # 6.10: transmisja kodowana kartą graficzną. Runner NIE MA karty, więc:
+      #  • „auto” (jak u użytkowników) musi czysto przejść na procesor i nadawać obraz,
+      #  • „cpu” = ustawienie „Zawsze procesor”,
+      #  • „programowy” = cała droga karty (WGC → procesor wideo Direct3D → Media Foundation → gotowe H.264 → LiveKit → widzowie)
+      #    z programowym koderem H.264 Microsoftu na WARP zamiast sprzętowego,
+      #  • rozmowa szyfrowana: gotowe H.264 po przeróbce (4-bajtowe kody startu, bez AUD/SEI, slice_type 2) — widzowie z kluczem widzą obraz, z innym nie,
+      #  • awaria (wyjątek) i zawieszenie kodera (strażnik) w trakcie → ta sama transmisja dalej procesorem.
+      # LiveKit w tym samym kroku (Windows zamyka procesy po kroku). Bez continue-on-error: błąd zatrzymuje wydanie.
+      - name: Transmisja kartą graficzną (próba bez karty)
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem lk -Recurse -Filter livekit-server.exe | Select-Object -First 1
+          $lk = Start-Process -FilePath $exe.FullName -ArgumentList '--dev','--bind','127.0.0.1' -RedirectStandardOutput lk-out-tr.txt -RedirectStandardError lk-err-tr.txt -PassThru
+          for ($i = 0; $i -lt 30; $i++) { try { Invoke-WebRequest http://127.0.0.1:7880 -UseBasicParsing -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep 1 } }
+          $env:GC_LK_URL = 'ws://127.0.0.1:7880'; $env:GC_LK_KEY = 'devkey'; $env:GC_LK_SECRET = 'secret'
+          $log = Join-Path $env:LOCALAPPDATA 'GibCord6-dane\dziennik.txt'
+          $przypadki = @(
+            @{ n = 'auto (zapas procesorem)'; a = @('--koder', 'auto') },
+            @{ n = 'zawsze procesor'; a = @('--koder', 'cpu') },
+            @{ n = 'karta: programowy koder Microsoftu'; a = @('--koder', 'programowy') },
+            @{ n = 'karta: rozmowa szyfrowana (E2EE)'; a = @('--koder', 'programowy', '--e2ee') },
+            @{ n = 'karta: awaria w trakcie'; a = @('--koder', 'programowy', '--awaria-po', '20') },
+            @{ n = 'karta: zawieszenie w trakcie (strażnik)'; a = @('--koder', 'programowy', '--zawies-po', '20') }
+          )
+          $zle = @()
+          foreach ($t in $przypadki) {
+            $p = Start-Process -FilePath publish\GibCord.exe -ArgumentList (@('--demo', '--view', 'chat', '--transmisja-test') + $t.a) -PassThru
+            $null = $p.Handle
+            if (-not $p.WaitForExit(150000)) { $p.Kill(); $kod = 'przekroczony czas' } else { $kod = $p.ExitCode }
+            Write-Host "== $($t.n): kod $kod"
+            if ($kod -ne 0) { $zle += $t.n }
+            Start-Sleep 2
+          }
+          Write-Host '--- dziennik (transmisja) ---'
+          if (Test-Path $log) { Get-Content $log -Encoding utf8 | Where-Object { $_ -match 'Transmisja|Raport transmisji|karta|Start --demo' } | Select-Object -Last 160 }
+          Stop-Process -Id $lk.Id -Force -ErrorAction SilentlyContinue
+          if ($zle.Count -gt 0) { Get-Content lk-err-tr.txt -Tail 20 -ErrorAction SilentlyContinue; throw "Transmisja: nie przeszły: $($zle -join ', ')" }
 
       # oszczędzanie (6.4.2): ile GibCord zajmuje w różnych stanach okna (runner nie ma karty graficznej — rysowanie okna idzie
       # na procesorze, więc procent dla widocznego okna jest zawyżony; pamięć i stany bez rysowania są miarodajne).

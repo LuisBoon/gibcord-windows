@@ -150,6 +150,7 @@ public static class Demo
             case "srvmembers": sh.Go(Eg, Ogolne); sh.ShowServerSettings(Eg, "members"); break;
             case "setapp": sh.Go(Eg, Ogolne); sh.ShowSettings("app"); break;
             case "setdata": sh.Go(Eg, Ogolne); sh.ShowSettings("data"); break; // 6.7: prywatność i dane
+            case "setglos": sh.Go(Eg, Ogolne); sh.ShowSettings("voice"); break; // 6.10: kodowanie transmisji (karta / procesor)
             case "help": sh.Go(Eg, Ogolne); sh.OpenHelp(); break; // 6.7: pomoc i zgłoś problem
             case "terms": sh.Go(Eg, Ogolne); Ui.PrivacyUi.DemoTerms(sh); break; // 6.7: okno regulaminu
             case "bots": sh.Go(Eg, Ogolne); sh.ShowSettings("bots"); break;

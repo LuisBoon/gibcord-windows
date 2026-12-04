@@ -73,7 +73,9 @@ public sealed class StreamProbe
     public static StreamDelta? Delta(StreamSample s, StreamSample? p)
     {
         if (p is null || s.T <= p.T || s.Frames < p.Frames || s.Bytes < p.Bytes) return null;
-        var dt = (s.T - p.T) / 1000;
+        // 6.10: biblioteka LiveKit dla .NET (FFI) podaje czas statystyk w MIKROsekundach od 1970 (ok. 1,8e15), strona i testy — w milisekundach.
+        // Wcześniej mikrosekundy szły jak milisekundy: odcinek 2 s liczył się jako ~2000 s (fps i kb/s w raportach ≈ 0, czujnik cięcia nie reagował).
+        var dt = (s.T - p.T) / (s.T > 1e14 ? 1_000_000 : 1000);
         static double D(double a, double b) => Math.Max(0, a - b);
         static long L(long a, long b) => Math.Max(0, a - b);
         return new StreamDelta(dt, (s.Frames - p.Frames) / dt, (s.Bytes - p.Bytes) * 8 / 1000.0 / dt, s.H,

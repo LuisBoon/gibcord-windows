@@ -183,6 +183,13 @@ public sealed class Prefs
     public string StreamQuality { get; set; } = "1080p";
     public int StreamFps { get; set; } = 60; // 6.6: domyślnie płynnie (6.9.2: zostaje 60 — prośba właściciela)
     public bool StreamAudio { get; set; } = true;
+    /// <summary>6.10: kodowanie transmisji — "auto" (karta graficzna, w razie czego procesor) albo "cpu" (zawsze procesor).</summary>
+    public string StreamEncoder { get; set; } = "auto";
+    /// <summary>6.10: ile razy karta zawiodła przy transmisji na tym komputerze w wersji <see cref="StreamGpuFailVersion"/> (po 2 — procesor do następnej wersji).</summary>
+    public int StreamGpuFailures { get; set; }
+    public string StreamGpuFailVersion { get; set; } = "";
+    /// <summary>6.10: ostatni powód awarii karty (do ustawień i raportu).</summary>
+    public string StreamGpuFailReason { get; set; } = "";
     /// <summary>Ostatnio użyte emoji (najnowsze pierwsze; zwykłe albo &lt;:nazwa:id&gt;).</summary>
     public List<string> RecentEmoji { get; set; } = [];
     /// <summary>Ogłoszenie adminów zamknięte krzyżykiem (jego czas „at”).</summary>

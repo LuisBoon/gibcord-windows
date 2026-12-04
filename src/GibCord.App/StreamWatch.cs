@@ -24,7 +24,23 @@ static class StreamWatch
     {
         _c = c; _screen = screen; _dq = dq;
         _timer ??= new Timer(_ => _ = Tick(), null, 2000, 2000);
+        if (screen is not null) screen.EncoderFellBack += FellBack;
     }
+
+    /// <summary>
+    /// 6.10: karta przestała kodować i transmisja przeszła na procesor — od razu osobny raport (serwer widzi każde przejście, także gdy koder
+    /// padł na starcie i nie zdążył nic wysłać), a dotychczasowe statystyki zamykamy jako odcinek „karta”.
+    /// </summary>
+    static void FellBack(StreamEncoderInfo before, StreamEncoderInfo now)
+    {
+        var c = _c; if (c is null) return;
+        _flushAs = before; // statystyki karty zamyka najbliższy obieg czujnika (ten sam wątek co zawsze)
+        var d = new Dictionary<string, object?> { ["role"] = "send", ["codec"] = "h264", ["sec"] = 0, ["zdarzenie"] = "zapas" };
+        foreach (var (k, v) in Extra(now)) d[k] = v;
+        Report(c, d);
+    }
+
+    static StreamEncoderInfo? _flushAs;
 
     static async Task Tick()
     {
@@ -32,6 +48,7 @@ static class StreamWatch
         try
         {
             var c = _c; if (c is null) return;
+            if (Interlocked.Exchange(ref _flushAs, null) is { } was && Probes.Remove("send", out var old)) Report(c, old.Flush(true, () => Extra(was)));
             var v = c.Voice;
             var live = new HashSet<string>();
             if (v.State == VoiceState.Connected)
@@ -63,19 +80,38 @@ static class StreamWatch
         if (send && d is not null) Hint(pr, now);
     }
 
-    static Dictionary<string, object?> Extra()
+    static Dictionary<string, object?> Extra() => Extra(_screen?.Encoder);
+
+    /// <summary>
+    /// Dopiski do raportu. 6.10: którą drogą koduje nadający — „koder”: karta / procesor, „koderPowod”: dlaczego procesor (ustawienie,
+    /// szyfrowanie, brak-kodera, blad-startu, awaria…, strażnik: koder-stanal, brak-idr…), „zapas”: karta padła w trakcie. Przy karcie
+    /// „impl” = nazwa kodera Media Foundation i „hw” (biblioteka LiveKit zgłasza tylko „pre-encoded passthrough”).
+    /// </summary>
+    static Dictionary<string, object?> Extra(StreamEncoderInfo? e)
     {
         var sc = _screen;
-        return new()
+        var d = new Dictionary<string, object?>
         {
             ["app"] = "windows", ["version"] = Updater.Version, ["e2ee"] = _c?.Voice.Encrypted,
             ["res"] = sc?.Active == true ? sc.TargetHeight + "p" : null, ["target"] = sc?.Active == true ? sc.Fps : null,
         };
+        if (e is null) return d;
+        if (e.Encrypted) d["e2ee"] = true; // rozmowa szyfrowana przy starcie transmisji (po rozłączeniu Voice.Encrypted już nie powie)
+        d["koder"] = e.Path;
+        if (e.Reason is not null) d["koderPowod"] = e.Reason.Length > 160 ? e.Reason[..160] : e.Reason;
+        if (e.Gpu) { d["impl"] = e.Impl; d["hw"] = e.Hw; }
+        else if (e.Fallback) { d["zapas"] = true; d["kartaImpl"] = e.Impl; }
+        if (e.Vendor is { Length: > 0 }) d["karta"] = e.Vendor;
+        if (e.Adapter is { Length: > 0 }) d["kartaNazwa"] = e.Adapter.Length > 80 ? e.Adapter[..80] : e.Adapter;
+        if (ScreenShare.GpuFailures is > 0 and var n) d["kartaAwarie"] = n;
+        return d;
     }
 
     static void Report(GibCordClient c, Dictionary<string, object?>? d)
     {
-        if (d is null || Options.Demo) return;
+        if (d is null) return;
+        // tryb pokazowy (CI): bez serwera — raport tylko do dziennika (próba transmisji sprawdza pola koder / koderPowod)
+        if (Options.Demo) { if (Program.Args.Contains("--transmisja-test")) App.Log("Raport transmisji: " + System.Text.Json.JsonSerializer.Serialize(d)); return; }
         if (d.TryGetValue("peer", out var pe) && pe is long pu) d["layer"] = c.Voice.ScreenLayer(pu); // 6.6.2: zamówiona warstwa (mały podgląd ≠ cięcie)
         _ = Task.Run(async () => { try { await c.Api.PostJson("diag/stream", d).ConfigureAwait(false); } catch { } });
     }

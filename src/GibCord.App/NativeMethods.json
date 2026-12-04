@@ -1,0 +1,19 @@
+{
+  "$schema": "https://aka.ms/CsWin32.schema.json",
+  "allowMarshaling": false,
+  "public": false,
+  "comInterop": {
+    "preserveSigMethods": [
+      "IMFTransform.ProcessOutput",
+      "IMFTransform.ProcessInput",
+      "IMFTransform.GetInputAvailableType",
+      "IMFTransform.GetOutputAvailableType",
+      "IMFTransform.SetInputType",
+      "IMFMediaEventGenerator.GetEvent",
+      "IMFMediaEventGenerator.QueueEvent",
+      "ICodecAPI.SetValue",
+      "IMFAttributes.GetUINT32",
+      "IMFActivate.GetAllocatedString"
+    ]
+  }
+}
