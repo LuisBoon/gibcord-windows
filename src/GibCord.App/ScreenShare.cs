@@ -238,7 +238,7 @@ public sealed class ScreenShare : IDisposable
         lock (_ps) { _ps.Clear(); if (enc.SequenceHeader is { } sh) H264AnnexB.Prepare(sh, _ps, out _); }
         enc.Output += OnEncoded;
         _genc = enc; _sink = sink;
-        _fbAt = 0; _glast = 0; _healthAt = Environment.TickCount64; _reinitNow = false; _bitrateWarned = false; Republishes = 0;
+        _fbAt = 0; _glast = 0; _healthAt = Environment.TickCount64; _reinitNow = false; _bitrateWarned = false; _healthRepublishes = 0; _lastRepublished = 0;
         Encoder = new StreamEncoderInfo("karta", "MF: " + enc.Name, enc.Hardware, enc.Vendor, null, dev.Adapter, Encrypted: _c.Voice.Encrypted);
         App.Log($"Transmisja: koder — karta graficzna „{enc.Name}” ({(enc.Vendor is { Length: > 0 } v ? v : "producent nieznany")}, {(enc.Async ? "asynchroniczny" : "synchroniczny")}, " +
             $"{(enc.D3DInput ? "tekstury" : "przez pamięć")}, {enc.Conversion}) na „{dev.Adapter}”{(dev.Warp ? " (WARP)" : "")}, {w}×{h} {fps} kl/s, start {rate.Bitrate / 1000} kb/s");
@@ -310,11 +310,9 @@ public sealed class ScreenShare : IDisposable
             if (why is null || _sink is null || _toCpu) return;
             var diag = await _c.Voice.ScreenSendDiag();
             App.Log($"Transmisja (karta): LiveKit nie wysyła obrazu ({why}; {diag})");
-            if (Republishes >= 1) { ToCpu(ScreenEncoderChoice.ReasonNotSending + ": " + why, failure: true); return; }
-            Republishes++;
-            var ns = await _c.Voice.RepublishEncodedScreen();
-            if (ns is null) { ToCpu(ScreenEncoderChoice.ReasonNotSending + ": publikacja od nowa nie wyszła", failure: true); return; }
-            _sink = ns;
+            if (_healthRepublishes >= 1) { ToCpu(ScreenEncoderChoice.ReasonNotSending + ": " + why, failure: true); return; }
+            _healthRepublishes++;
+            if (!await _c.Voice.RepublishEncodedScreen()) { if (_sink is not null) ToCpu(ScreenEncoderChoice.ReasonNotSending + ": publikacja od nowa nie wyszła", failure: true); return; }
             try { _genc?.ForceKeyframe(); _wd?.KeyForced(); } catch { }
             App.Log("Transmisja (karta): ścieżka obrazu opublikowana od nowa");
         }
@@ -322,8 +320,12 @@ public sealed class ScreenShare : IDisposable
         finally { Interlocked.Exchange(ref _healthBusy, 0); }
     }
 
-    /// <summary>6.10.1: ile razy w tej transmisji ścieżkę gotowego H.264 trzeba było opublikować od nowa (raport „odnowieniaNadawcy”).</summary>
-    public int Republishes { get; private set; }
+    /// <summary>
+    /// 6.10.1: ile razy w tej transmisji ścieżkę gotowego H.264 trzeba było opublikować od nowa — tuż po publikacji (zły kodek) albo
+    /// po sprawdzeniu wysyłania (raport „odnowieniaNadawcy”). Zostaje po przejściu na procesor, do końcowego raportu.
+    /// </summary>
+    public int Republishes => _sink?.Republished ?? _lastRepublished;
+    int _lastRepublished, _healthRepublishes;
     long _healthAt;
     int _healthBusy;
 
@@ -461,6 +463,7 @@ public sealed class ScreenShare : IDisposable
             var before = Encoder;
             var enc = _genc; var dev = _gdev;
             _wdTimer?.Dispose(); _wdTimer = null;
+            _lastRepublished = _sink?.Republished ?? _lastRepublished;
             _sink = null; _genc = null; _rate = null; _wd = null; _gdev = null;
             if (enc is not null) enc.Output -= OnEncoded;
             // przechwytywanie od nowa na zwykłym urządzeniu (karta mogła zniknąć — reset sterownika)
@@ -629,6 +632,7 @@ public sealed class ScreenShare : IDisposable
         _session = null; _pool = null; _push = null; _item = null;
         // 6.10: koder karty i jego urządzenie — w tle (wątek kodera kończy się do 1,5 s)
         var enc = _genc; var gdev = _gdev;
+        _lastRepublished = _sink?.Republished ?? _lastRepublished;
         _sink = null; _genc = null; _gdev = null; _rate = null; _wd = null;
         if (enc is not null) enc.Output -= OnEncoded;
         if (enc is not null || gdev is not null) SafeDispose(enc, gdev);

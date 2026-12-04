@@ -96,6 +96,7 @@ jobs:
             Write-Host ("  odrzucone ramki (frame codec does not match): {0}" -f (($out | Select-String -Pattern 'does not match sender codec').Count))
           }
           Write-Host "Zaliczone: $ok/10"
+          if (Test-Path $zdarzenia) { Write-Host ("Ścieżki z innym kodekiem niż H.264 (naprawione publikacją od nowa): {0}" -f (Select-String -Path $zdarzenia -Pattern 'wynegocjowana jako|zly-kodek').Count) }
           Write-Host '--- zdarzenia prób (publikacje od nowa, liczniki) ---'
           if (Test-Path $zdarzenia) { Get-Content $zdarzenia }
           Stop-Process -Id $lk.Id -Force -ErrorAction SilentlyContinue

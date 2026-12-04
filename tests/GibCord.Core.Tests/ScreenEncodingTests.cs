@@ -663,11 +663,17 @@ sealed class FileEncoder
     readonly string _name;
     readonly CancellationTokenSource _cts = new();
     Task? _task;
-    public EncodedScreen Sink { get; private set; }
-    public long KeyRequests, Forced, KeysSent, Republished, MaxClear;
+    public EncodedScreen Sink { get; }
+    public long KeyRequests, Forced, KeysSent, MaxClear;
+    /// <summary>Publikacje od nowa: tuż po publikacji (zły kodek — VoiceEngine sam) i po sprawdzeniu wysyłania (tutaj).</summary>
+    public int Republished => Sink.Republished;
     public ulong LastBps;
 
-    public FileEncoder(VoiceEngine v, EncodedScreen sink, List<byte[]> frames, string name) { _v = v; Sink = sink; _frames = frames; _name = name; }
+    public FileEncoder(VoiceEngine v, EncodedScreen sink, List<byte[]> frames, string name)
+    {
+        _v = v; Sink = sink; _frames = frames; _name = name;
+        v.Note += m => Log("VoiceEngine: " + m); // np. „ścieżka … wynegocjowana jako vp8 — publikacja od nowa”
+    }
 
     public void Log(string m) { try { File.AppendAllText(LogPath, $"{DateTime.UtcNow:HH:mm:ss.fff} {_name}: {m}\n"); } catch { } }
 
@@ -694,7 +700,7 @@ sealed class FileEncoder
                 if (await _v.CheckEncodedScreen() is { } why)
                 {
                     Log($"LiveKit nie wysyła ({why}; {await _v.ScreenSendDiag()}) — publikacja od nowa");
-                    if (Republished < 2 && await _v.RepublishEncodedScreen() is { } ns) { Sink = ns; Republished++; while (!H264AnnexB.HasIdr(_frames[i % _frames.Count])) i++; }
+                    if (Sink.Republished < 3 && await _v.RepublishEncodedScreen()) { while (!H264AnnexB.HasIdr(_frames[i % _frames.Count])) i++; }
                 }
             }
             n++;

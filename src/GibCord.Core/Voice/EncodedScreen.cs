@@ -12,7 +12,7 @@ namespace GibCord.Core.Voice;
 public sealed class EncodedScreen
 {
     readonly VoiceEngine _owner;
-    readonly EncodedVideoSource _src;
+    EncodedVideoSource _src;
     readonly object _lock = new();
     bool _closed;
 
@@ -24,7 +24,24 @@ public sealed class EncodedScreen
 
     public int Fps { get; }
     /// <summary>6.10.1: zaplanowane klatki kluczowe (po publikacji i po nowym widzu) — wchodzą do <see cref="TakeFeedback"/>.</summary>
-    internal KeyframeSchedule Keys { get; }
+    internal KeyframeSchedule Keys { get; private set; }
+    /// <summary>6.10.1: ile razy ścieżkę opublikowano od nowa (ten sam obiekt dla okna — podmienia się tylko źródło w bibliotece).</summary>
+    public int Republished { get; private set; }
+
+    /// <summary>6.10.1: nowa publikacja tej samej transmisji — nowe źródło LiveKit, liczniki sprawdzania i plan klatek kluczowych od nowa.</summary>
+    internal void Swap(EncodedVideoSource src)
+    {
+        EncodedVideoSource old;
+        lock (_lock)
+        {
+            old = _src; _src = src;
+            Keys = new KeyframeSchedule(Environment.TickCount64);
+            Check.Reset();
+            SimulateWrongCodec = false;
+            Republished++;
+        }
+        try { old.Dispose(); } catch { }
+    }
     /// <summary>6.10.1: sprawdzanie, czy LiveKit naprawdę wysyła podawane ramki.</summary>
     internal EncodedSendCheck Check { get; } = new();
     /// <summary>Tylko testy: ramki idą jako VP8 do ścieżki H.264 — LiveKit odrzuca każdą („frame codec does not match sender codec”), jak w CI 4.12.</summary>

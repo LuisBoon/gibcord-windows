@@ -206,6 +206,7 @@ public sealed class VoiceEngine : IAsyncDisposable
         if (!ReferenceEquals(_room, room)) return; // w międzyczasie rozłączono
         if (e2ee is not null) InstallRing(); // klucze na swoich miejscach w pierścieniu (z opcji klucz trafia na miejsce 0)
         State = VoiceState.Connected;
+        _connectedAt = Environment.TickCount64;
         foreach (var p in room.RemoteParticipants.Values) ApplySubscriptions(p);
         _viewTimer?.Dispose();
         _viewTimer = new System.Threading.Timer(_ => { try { TickViews(); } catch { } }, null, 500, 500);
@@ -871,6 +872,10 @@ public sealed class VoiceEngine : IAsyncDisposable
         var room = _room;
         if (room?.LocalParticipant is not { } lp) return null;
         await StopScreenShare().ConfigureAwait(false);
+        // 6.10.1: tuż po wejściu do rozmowy trwa jeszcze negocjacja mikrofonu — publikacja w jej trakcie potrafiła dostać VP8 zamiast H.264
+        var settle = 1500 - (Environment.TickCount64 - _connectedAt);
+        if (settle > 0) await Task.Delay((int)settle).ConfigureAwait(false);
+        if (!ReferenceEquals(_room, room)) return null;
         var (enc, track) = NewEncodedScreen(width, height, fps);
         try
         {
@@ -881,6 +886,7 @@ public sealed class VoiceEngine : IAsyncDisposable
         ScreenFps = fps; ScreenHeight = height;
         if (withAudio) await PublishScreenAudio(lp).ConfigureAwait(false);
         Raise();
+        _ = VerifyEncodedCodec(enc);
         return enc;
     }
 
@@ -920,27 +926,63 @@ public sealed class VoiceEngine : IAsyncDisposable
     }
 
     /// <summary>
-    /// 6.10.1: ścieżka gotowego H.264 nie wysyła (np. wynegocjowany inny kodek) — publikujemy ją od nowa (nowa negocjacja), dźwięk ekranu zostaje.
-    /// Przed publikacją chwila przerwy, żeby nie trafić w trwającą negocjację. Zwraca nowy obiekt na ramki (null = nie ma rozmowy / nie wyszło).
+    /// 6.10.1: ścieżka gotowego H.264 nie wysyła (np. wynegocjowany inny kodek) — publikujemy ją od nowa (nowa negocjacja), dźwięk ekranu
+    /// zostaje, a okno dalej podaje ramki do tego samego <see cref="EncodedScreen"/> (podmienia się tylko źródło w bibliotece). Przed publikacją
+    /// chwila przerwy, żeby nie trafić w trwającą negocjację. False = transmisja w międzyczasie się skończyła albo publikacja nie wyszła.
     /// </summary>
-    public async Task<EncodedScreen?> RepublishEncodedScreen()
+    public async Task<bool> RepublishEncodedScreen()
     {
-        if (_room?.LocalParticipant is not { } lp || _screenEncoded is not { } old) return null;
-        var sid = _screenSid;
-        _screenEncoded = null; _screenTrack = null; _screenSid = null;
-        old.Close();
-        if (sid is not null) { try { await lp.UnpublishTrackAsync(sid).ConfigureAwait(false); } catch { } }
-        await Task.Delay(500).ConfigureAwait(false);
-        if (_room?.LocalParticipant is not { } lp2 || !ReferenceEquals(lp2, lp)) return null;
-        var (enc, track) = NewEncodedScreen(old.Width, old.Height, old.Fps);
+        await _republishGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var pub = await lp.PublishTrackAsync(track, EncodedPublishOptions(old.Width, old.Height, old.Fps)).ConfigureAwait(false);
-            _screenEncoded = enc; _screenTrack = track; _screenSid = pub.Sid;
+            if (_room?.LocalParticipant is not { } lp || _screenEncoded is not { } enc) return false;
+            var sid = _screenSid;
+            _screenTrack = null; _screenSid = null;
+            if (sid is not null) { try { await lp.UnpublishTrackAsync(sid).ConfigureAwait(false); } catch { } }
+            await Task.Delay(500).ConfigureAwait(false);
+            if (!ReferenceEquals(_screenEncoded, enc) || !ReferenceEquals(_room?.LocalParticipant, lp)) return false;
+            var src = new EncodedVideoSource(enc.Width, enc.Height);
+            var track = LocalVideoTrack.Create("screen", src);
+            try
+            {
+                var pub = await lp.PublishTrackAsync(track, EncodedPublishOptions(enc.Width, enc.Height, enc.Fps)).ConfigureAwait(false);
+                if (!ReferenceEquals(_screenEncoded, enc)) { try { await lp.UnpublishTrackAsync(pub.Sid).ConfigureAwait(false); } catch { } try { src.Dispose(); } catch { } return false; }
+                enc.Swap(src);
+                _screenTrack = track; _screenSid = pub.Sid;
+            }
+            catch { try { src.Dispose(); } catch { } return false; }
+            Raise();
+            _ = VerifyEncodedCodec(enc);
+            return true;
         }
-        catch { enc.Close(); Raise(); return null; }
-        Raise();
-        return enc;
+        finally { _republishGate.Release(); }
+    }
+
+    readonly SemaphoreSlim _republishGate = new(1, 1);
+    long _connectedAt;
+
+    /// <summary>
+    /// 6.10.1: zaraz po publikacji — jaki kodek naprawdę wynegocjowano. W CI ścieżka gotowego H.264 opublikowana tuż po wejściu do rozmowy
+    /// dostała raz VP8 (każda ramka odrzucona, widzowie bez obrazu). Inny niż H.264 → publikacja od nowa (najwyżej 2 razy), zanim widzowie zauważą.
+    /// </summary>
+    async Task VerifyEncodedCodec(EncodedScreen enc)
+    {
+        try
+        {
+            var gen = enc.Republished;
+            string? codec = null;
+            var end = Environment.TickCount64 + 4000;
+            while (Environment.TickCount64 < end && ReferenceEquals(_screenEncoded, enc) && enc.Republished == gen)
+            {
+                var st = await ScreenStats().ConfigureAwait(false);
+                if ((st is null ? null : StreamProbe.Read(st, true))?.Codec is { } c) { codec = c; break; }
+                await Task.Delay(200).ConfigureAwait(false);
+            }
+            if (codec is null || codec == "h264" || !ReferenceEquals(_screenEncoded, enc) || enc.Republished != gen || gen >= 2) return;
+            try { Note?.Invoke($"Transmisja: ścieżka gotowego H.264 wynegocjowana jako {codec} — publikacja od nowa"); } catch { }
+            await RepublishEncodedScreen().ConfigureAwait(false);
+        }
+        catch { }
     }
 
     /// <summary>Ta ramka gotowego H.264 należy jeszcze do bieżącej transmisji (nie po zatrzymaniu, rozłączeniu ani przejściu na procesor).</summary>
