@@ -126,6 +126,129 @@ public sealed class MainWindow : Window
         Environment.Exit(0);
     }
 
+    /// <summary>
+    /// 6.10 CI (--transmisja-test --koder auto|programowy|cpu [--awaria-po N] [--zawies-po N]), lokalny LiveKit z GC_LK_URL/GC_LK_KEY/GC_LK_SECRET:
+    /// Jan (ta aplikacja) nadaje cały ekran prawdziwą drogą ScreenShare (WGC → wybór kodera → LiveKit), Ola ogląda od początku, Ewa dołącza później
+    /// (prośba o klatkę kluczową). „auto” na maszynie bez karty = zapas procesorem; „programowy” = cała droga karty z programowym koderem H.264
+    /// Microsoftu (WARP); --awaria-po / --zawies-po = koder pada / milknie w trakcie → przejście na procesor bez przerywania transmisji.
+    /// Wynik w dzienniku („Transmisja test: …”), kod wyjścia 0 = dobrze.
+    /// </summary>
+    async Task StreamTest()
+    {
+        var code = 3;
+        var mode = Options.Arg("--koder") ?? "auto";
+        int.TryParse(Options.Arg("--awaria-po"), out var failAfter);
+        int.TryParse(Options.Arg("--zawies-po"), out var stallAfter);
+        var expectFallback = failAfter > 0 || stallAfter > 0;
+        DispatcherQueueTimer? anim = null;
+        Core.Voice.VoiceEngine? ola = null, ewa = null;
+        void Log(string m) => App.Log("Transmisja test: " + m);
+        try
+        {
+            var url = Environment.GetEnvironmentVariable("GC_LK_URL") ?? "ws://127.0.0.1:7880";
+            var key = Environment.GetEnvironmentVariable("GC_LK_KEY") ?? "devkey";
+            var secret = Environment.GetEnvironmentVariable("GC_LK_SECRET") ?? "secret";
+            ScreenShare.TestEncoder = mode;
+            GpuEncoder.TestFailAfter = failAfter; GpuEncoder.TestStallAfter = stallAfter;
+            App.Prefs.StreamEncoder = mode == "cpu" ? "cpu" : "auto";
+            App.Prefs.StreamGpuFailures = 0;
+            var room = "tt-" + Random.Shared.Next(100000, 999999);
+            string Token(string id, string name)
+            {
+                static string B64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+                var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                var head = B64(System.Text.Encoding.UTF8.GetBytes("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"));
+                var body = B64(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
+                {
+                    ["iss"] = key, ["sub"] = id, ["name"] = name, ["nbf"] = now - 10, ["exp"] = now + 600,
+                    ["video"] = new Dictionary<string, object> { ["room"] = room, ["roomJoin"] = true, ["canPublish"] = true, ["canSubscribe"] = true, ["canPublishData"] = true, ["canPublishSources"] = new[] { "microphone", "camera", "screen_share", "screen_share_audio" } },
+                }));
+                return head + "." + body + "." + B64(System.Security.Cryptography.HMACSHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret), System.Text.Encoding.UTF8.GetBytes(head + "." + body)));
+            }
+            Core.Voice.VoiceMedia Media(string id, string name) => new(1, url, Token(id, name), room, id);
+            // ruch na ekranie: Windows.Graphics.Capture przysyła klatki tylko przy zmianie obrazu
+            var box = new Border { Width = 360, Height = 200, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { FontSize = 40, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White) };
+            box.Child = label;
+            _host.Children.Add(box);
+            var tick = 0;
+            anim = Dq.CreateTimer();
+            anim.Interval = TimeSpan.FromMilliseconds(33);
+            anim.Tick += (_, _) => { tick++; box.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, (byte)(tick * 7), (byte)(255 - tick * 3), (byte)(tick * 13))); label.Text = tick.ToString(); };
+            anim.Start();
+
+            Screen ??= new ScreenShare(Client!);
+            StreamWatch.Init(Client!, Screen, Dq);
+            await Client!.Voice.ConnectAsync(Media("51", "Jan"), 64, true, false);
+            ola = new Core.Voice.VoiceEngine();
+            await ola.ConnectAsync(Media("52", "Ola"), 64, true, false);
+            ola.Watch(51);
+            var src = ScreenSources.Screens().FirstOrDefault();
+            var item = src is null ? null : ScreenSources.ItemFor(src);
+            if (item is null) throw new Exception("brak ekranu do przechwycenia");
+            var err = await Screen.Start(item, 30, "720p", false);
+            if (err is not null) throw new Exception("start transmisji: " + err);
+            var first = Screen.Encoder;
+            Log($"start — koder: {first?.Path} ({first?.Impl ?? "-"}, hw={first?.Hw}), powód: {first?.Reason ?? "-"}, ekran {item.Size.Width}×{item.Size.Height}");
+
+            static async Task<long> Frames(Core.Voice.VoiceEngine v, long uid, int want, int ms, Func<bool>? stop = null)
+            {
+                long seen = 0, got = 0; var end = Environment.TickCount64 + ms;
+                while (Environment.TickCount64 < end && got < want && stop?.Invoke() != true)
+                {
+                    var f = v.Feeds.FirstOrDefault(x => x.Screen && x.UserId == uid);
+                    if (f is not null && f.TryCopy(ref seen, (_, _, _) => { }, 160, 90)) got++;
+                    await Task.Delay(20);
+                }
+                return got;
+            }
+            var olaFrames = await Frames(ola, 51, 40, 20000);
+            ewa = new Core.Voice.VoiceEngine();
+            await ewa.ConnectAsync(Media("53", "Ewa"), 64, true, false);
+            ewa.Watch(51);
+            var ewaFrames = await Frames(ewa, 51, 15, 15000);
+            var stats = await Client.Voice.ScreenStats();
+            var sample = stats is null ? null : Core.Voice.StreamProbe.Read(stats, true);
+            Log($"Ola: {olaFrames} klatek, Ewa (później): {ewaFrames} klatek, LiveKit: {sample?.Impl} {sample?.W}×{sample?.H}, {Screen.GpuStats()}");
+            var ok = olaFrames >= 40 && ewaFrames >= 15;
+            long after = 0;
+            if (expectFallback)
+            {
+                var end = Environment.TickCount64 + 20000;
+                while (Environment.TickCount64 < end && Screen.Encoder?.Fallback != true) await Task.Delay(100);
+                var fb = Screen.Encoder;
+                Log($"po awarii — koder: {fb?.Path}, zapas: {fb?.Fallback}, powód: {fb?.Reason}");
+                after = await Frames(ola, 51, 30, 20000);
+                var stats2 = await Client.Voice.ScreenStats();
+                var s2 = stats2 is null ? null : Core.Voice.StreamProbe.Read(stats2, true);
+                Log($"po przejściu na procesor Ola: {after} klatek, LiveKit: {s2?.Impl} {s2?.W}×{s2?.H}");
+                ok = ok && fb is { Fallback: true, Gpu: false } && after >= 30 && s2?.Impl != "LiveKit pre-encoded passthrough";
+            }
+            var final = Screen.Encoder;
+            var wantGpu = mode == "programowy";
+            if (wantGpu && first?.Gpu != true) { Log("BŁĄD: miał kodować koder Media Foundation, a koduje procesor"); ok = false; }
+            if (mode == "cpu" && first?.Gpu != false) { Log("BŁĄD: ustawienie „Zawsze procesor” nie działa"); ok = false; }
+            if (mode == "auto") Log(first?.Gpu == true ? "UWAGA: na tej maszynie jest sprzętowy koder H.264 — koduje karta" : $"zapas procesorem działa ({first?.Reason})");
+            if (wantGpu && !expectFallback && sample?.Impl != "LiveKit pre-encoded passthrough") { Log("BŁĄD: LiveKit nie dostaje gotowego H.264"); ok = false; }
+            await Task.Delay(2500); // raport czujnika transmisji (co 2 s) do dziennika
+            Log((ok ? "OK" : "BŁĄD") + $" (tryb {mode}{(failAfter > 0 ? $", awaria po {failAfter}" : "")}{(stallAfter > 0 ? $", zawieszenie po {stallAfter}" : "")}, koniec: {final?.Path})");
+            code = ok ? 0 : 3;
+        }
+        catch (Exception ex) { Log("BŁĄD " + ex); }
+        try
+        {
+            anim?.Stop();
+            Screen?.Stop(silent: true);
+            if (ewa is not null) await ewa.DisposeAsync();
+            if (ola is not null) await ola.DisposeAsync();
+            await Client!.Voice.DisconnectAsync();
+            await Task.Delay(800);
+        }
+        catch { }
+        App.Log("Transmisja test: koniec");
+        Environment.Exit(code);
+    }
+
     /// <summary>6.8: czy tłumienie szumów AI (rnnoise.dll) działa — raz na uruchomienie do dziennika; bez biblioteki aplikacja zostaje przy „Zwykła”.</summary>
     static void LogNoiseAi() => Task.Run(() =>
     {
@@ -150,6 +273,7 @@ public sealed class MainWindow : Window
             else ShowShell();
             Activate();
             if (Program.Args.Contains("--clip-test")) { _ = ClipTest(); return; } // 6.2: CI — nagranie ekranu i zapis klipu
+            if (Program.Args.Contains("--transmisja-test")) { _ = StreamTest(); return; } // 6.10: CI — transmisja przez lokalny LiveKit
             if (Options.View == "clipedit" && Options.Arg("--clip-file") is { } cf && CurrentShell is { } csh) Ui.ClipEditor.Show(csh, Path.GetFullPath(cf));
             if (Options.Screenshot is { } path) _ = Screenshot(path);
             // CI (--pomiar): koszt GibCorda w grze (okno obok) i pod grą na pełnym ekranie — poziom oszczędzania na sztywno
