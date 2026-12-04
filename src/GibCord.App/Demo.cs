@@ -37,8 +37,42 @@ public static class Demo
             LastAt = now - 2 * 60000, LastMessageId = 4004, LastAuthors = [OlaId, KubaId, BonkusId], Following = true, LastRead = 4002 });
         c.Store.SetWindow(-1, ThreadMessages(now), hasOlder: false);
         c.Store.Typing(Ogolne, KubaId);
-        if (Options.View is "nicki" or "super" or "wejscie" or "wejsciewybor" or "motywy" or "profilserwer" or "kartaserwer" or "glos691" || Options.Arg("--motyw") is not null) Look691(c);
+        if (Options.View is "nicki" or "super" or "wejscie" or "wejsciewybor" or "motywy" or "profilserwer" or "kartaserwer" or "glos691" || Options.Arg("--motyw") is not null || Options.View.StartsWith("film")) Look691(c);
+        if (Options.View.StartsWith("film")) Films(c);
         return c;
+    }
+
+    /// <summary>
+    /// 6.10: odtwarzacz filmów — Ola wrzuca film pionowy (rolka 9:16), Kuba poziomy z oryginałem do pobrania. Ostatni w czacie jest ten,
+    /// którym sterują zrzuty: pionowy (filmpion, filmgra) albo poziomy (filmpoziom, filmpauza, filmpelny). Filmy z --film-dir (tools/film).
+    /// </summary>
+    static void Films(GibCordClient c)
+    {
+        var w = c.Store.Window(Ogolne).Items;
+        var now = Format.NowMs();
+        var poziomy = Options.View is "filmpoziom" or "filmpauza" or "filmpelny";
+        var pion = new Attachment { Id = 901, Url = "/uploads/demo/rolka.mp4", Name = "rolka.mp4", Mime = "video/mp4", Width = 1080, Height = 1920, Size = 2_400_000, Duration = 13, Poster = "/uploads/demo/rolka.jpg" };
+        var poz = new Attachment
+        {
+            Id = 902, Url = "/uploads/demo/mecz.mp4", Name = "mecz.mp4", Mime = "video/mp4", Width = 1280, Height = 720, Size = 3_100_000, Duration = 13, Poster = "/uploads/demo/mecz.jpg",
+            Original = new AttachmentOriginal { Url = "/uploads/demo/mecz.mov", Name = "mecz.mov", Size = 48_000_000 },
+        };
+        var first = poziomy ? Msg(1031, Ogolne, OlaId, "nagrałam nam rolkę 😄", now - 20000).With(m => m.Attachments = [pion]) : Msg(1031, Ogolne, KubaId, "a tu wczorajszy mecz", now - 20000).With(m => m.Attachments = [poz]);
+        var last = poziomy ? Msg(1032, Ogolne, KubaId, "a tu wczorajszy mecz", now - 8000).With(m => m.Attachments = [poz]) : Msg(1032, Ogolne, OlaId, "nagrałam nam rolkę 😄", now - 8000).With(m => m.Attachments = [pion]);
+        w.Add(first);
+        w.Add(last);
+        MediaViews.DemoFocus = poziomy ? 902 : 901;
+        if (Options.Arg("--film-dir") is { } dir && Directory.Exists(dir))
+        {
+            dir = Path.GetFullPath(dir);
+            MediaViews.DemoFiles = a => a.Id switch
+            {
+                901 => (Path.Combine(dir, "pion.mp4"), Path.Combine(dir, "pion.jpg")),
+                902 => (Path.Combine(dir, "poziom.mp4"), Path.Combine(dir, "poziom.jpg")),
+                _ => null,
+            };
+        }
+        else App.Log("Film (pokaz): brak --film-dir — filmy z adresów serwera (nie zagrają)");
     }
 
     /// <summary>6.9.1: style nicków, super reakcje, dźwięki wejścia i profil na serwerze na przykładowych osobach (Jan, Ola, Kuba, Ewa, Ania).</summary>

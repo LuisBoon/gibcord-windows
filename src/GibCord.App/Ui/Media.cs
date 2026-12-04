@@ -12,31 +12,51 @@ namespace GibCord.App.Ui;
 /// <summary>Filmy i dźwięki w czacie: odtwarzacz w oknie (bez przeglądarki) i wiadomości głosowe.</summary>
 static class MediaViews
 {
-    /// <summary>Jeden odtwarzacz dźwięku naraz (nowy zatrzymuje poprzedni — jak na stronie).</summary>
+    /// <summary>Jeden odtwarzacz naraz — film albo dźwięk (nowy zatrzymuje poprzedni, jak na stronie).</summary>
     static MediaPlayer? _current;
+
+    /// <summary>Zatrzymuje to, co grało do tej pory (inny film, wiadomość głosowa), i zapamiętuje nowy odtwarzacz.</summary>
+    internal static void PlayOnly(MediaPlayer mp)
+    {
+        if (_current is not null && _current != mp) try { _current.Pause(); } catch { }
+        _current = mp;
+    }
 
     public static bool IsVoiceMessage(Attachment a) => a.Mime.StartsWith("audio/") && a.Name.StartsWith("wiadomosc-glosowa");
 
+    /// <summary>
+    /// 6.10: film w czacie z własnym paskiem (wariant A z makiety): duży ▶ na środku, ciemny pasek na filmie — odtwarzanie, postęp,
+    /// czas, głośność, pełny ekran. W wąskim filmie pionowym pasek chowa to, co się nie mieści (najpierw głośność, potem długość filmu).
+    /// </summary>
     public static FrameworkElement Video(Uri url, Attachment a, Uri? poster = null, Uri? original = null)
     {
-        double w = a.Width ?? 480, h = a.Height ?? 270;
-        var k = Math.Min(1, Math.Min(440 / w, 320 / h));
-        var player = new MediaPlayerElement
-        {
-            AreTransportControlsEnabled = true, AutoPlay = false, Width = Math.Max(200, w * k), Height = Math.Max(120, h * k),
-            Source = MediaSource.CreateFromUri(url), Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
-        };
-        player.TransportControls.IsCompact = true;
-        player.Unloaded += (_, _) => { try { player.MediaPlayer?.Pause(); } catch { } }; // przewinięcie / inny kanał — film nie gra dalej w tle
-        player.TransportControls.IsZoomButtonVisible = false;
-        if (poster is not null) try { player.PosterSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(poster); } catch { } // 6.6: klatka podglądu z serwera
-        var box = new Grid();
-        box.Children.Add(player);
-        if (a.Processing) box.Children.Add(new Border { Background = U.B("#b3000000"), CornerRadius = new CornerRadius(8), Padding = U.Th(9, 4), Margin = U.Th(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Child = U.T("Przygotowuję film do odtwarzania…", 12, U.Semi, U.B("#ffffff")) });
-        var frame = new Border { CornerRadius = new CornerRadius(10), Child = box, HorizontalAlignment = HorizontalAlignment.Left, Margin = U.Th(0, 3, 0, 2), Background = U.B("#cc08040f") };
-        if (original is null || a.Original is null) return frame;
+        var view = new VideoView(url, a, poster);
+        if (original is null || a.Original is null) return view;
         var link = new HyperlinkButton { Content = U.T($"Pobierz oryginał ({a.Original.Name}, {Format.Size(a.Original.Size ?? 0)})", 12, U.Semi, Theme.Mu), Padding = U.Th(0), NavigateUri = original };
-        return U.V(2, frame, link);
+        return U.V(2, view, link);
+    }
+
+    // ── tryb pokazowy (zrzuty w CI): filmy z dysku zamiast z serwera i włączanie odtwarzania bez klikania ──
+
+    /// <summary>--film-dir: film i klatka podglądu z dysku dla danego załącznika (null = zwykły adres z serwera).</summary>
+    internal static Func<Attachment, (string Video, string Poster)?>? DemoFiles;
+    /// <summary>Załącznik, którym steruje <see cref="DemoRun"/>.</summary>
+    internal static long DemoFocus;
+    static WeakReference<VideoView>? _demoView;
+    internal static void DemoCreated(VideoView v, long attachmentId) { if (Options.Demo && attachmentId == DemoFocus) _demoView = new(v); }
+
+    /// <summary>Zrzuty 6.10: filmgra (gra 3 s), filmpauza (gra 5 s i pauza), filmpelny (pełny ekran w trakcie grania).</summary>
+    public static async Task DemoRun(string view)
+    {
+        if (_demoView is null || !_demoView.TryGetTarget(out var v)) { App.Log("Film (pokaz): brak filmu na ekranie"); return; }
+        App.Log("Film (pokaz): " + v.DemoState());
+        switch (view)
+        {
+            case "filmgra": v.DemoPlay(); await Task.Delay(3200); break;
+            case "filmpauza": v.DemoPlay(); await Task.Delay(5300); v.DemoPause(); await Task.Delay(700); break;
+            case "filmpelny": v.DemoPlay(); await Task.Delay(600); v.DemoFull(); await Task.Delay(2600); break;
+        }
+        App.Log($"Film (pokaz, {view}): " + v.DemoState());
     }
 
     /// <summary>Pasek dźwięku: ▶ / ❚❚, postęp (klik przewija), czas. Dla wiadomości głosowej bez nazwy pliku.</summary>
@@ -74,8 +94,7 @@ static class MediaViews
             if (mp.PlaybackSession.PlaybackState == MediaPlaybackState.Playing) mp.Pause();
             else
             {
-                if (_current is not null && _current != mp) _current.Pause();
-                _current = mp;
+                PlayOnly(mp);
                 playAt = Environment.TickCount64;
                 mp.Play();
             }

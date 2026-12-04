@@ -113,6 +113,34 @@ public static class ScreenSources
         catch { }
     }
 
+    /// <summary>
+    /// 6.10 (CI): zrzut okna razem z obrazem z odtwarzacza filmów — PrintWindow z pełną treścią albo kopia ekranu w miejscu okna.
+    /// Zwraca opis do dziennika („OK 1024×768” albo błąd).
+    /// </summary>
+    public static string SaveWindow(IntPtr hwnd, string path, bool fromScreen)
+    {
+        try
+        {
+            if (!GetWindowRect(hwnd, out var r)) return "brak prostokąta okna";
+            int w = r.Right - r.Left, h = r.Bottom - r.Top;
+            if (w < 8 || h < 8 || w > 10000 || h > 10000) return $"zły rozmiar {w}×{h}";
+            using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                if (fromScreen) g.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(w, h));
+                else
+                {
+                    var hdc = g.GetHdc();
+                    try { PrintWindow(hwnd, hdc, 2 /*PW_RENDERFULLCONTENT*/); }
+                    finally { g.ReleaseHdc(hdc); }
+                }
+            }
+            bmp.Save(path, ImageFormat.Png);
+            return $"OK {w}×{h}";
+        }
+        catch (Exception ex) { return "błąd: " + ex.Message; }
+    }
+
     static byte[]? Grab(RECT r)
     {
         try

@@ -350,6 +350,7 @@ public sealed class MainWindow : Window
 
     public void ShowLogin(string? message, long backTo = 0)
     {
+        DropCover();
         Inbox.Unload(); // przypomnienia poprzedniego konta nie mogą wyskoczyć po wylogowaniu
         _shell?.Detach();
         _shell = null;
@@ -369,6 +370,35 @@ public sealed class MainWindow : Window
         }
         catch (Exception ex) { App.Log("Pełny ekran: " + ex.Message); }
         TitleBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    FrameworkElement? _cover;
+    Action? _coverDropped;
+
+    /// <summary>
+    /// 6.10: warstwa nad całym oknem (film z czatu na pełnym ekranie) — przykrywa też pasek tytułu, okno przechodzi na cały ekran.
+    /// null zdejmuje warstwę (pełny ekran zostaje, jeśli włączyła go transmisja). <paramref name="dropped"/>: przebudowa okna ją zamyka.
+    /// </summary>
+    public void SetCover(FrameworkElement? layer, Action? dropped = null)
+    {
+        if (_cover is not null) _root.Children.Remove(_cover);
+        _cover = layer;
+        _coverDropped = layer is null ? null : dropped;
+        if (layer is not null)
+        {
+            Grid.SetRow(layer, 0);
+            Grid.SetRowSpan(layer, 2);
+            Canvas.SetZIndex(layer, 1000);
+            _root.Children.Add(layer);
+        }
+        SetFullScreen(layer is not null || _shell?.FocusMode == true);
+    }
+
+    /// <summary>Nowy widok (motyw, inne konto, wylogowanie): film wraca z pełnego ekranu na swoje miejsce.</summary>
+    void DropCover()
+    {
+        if (_coverDropped is { } d) { _coverDropped = null; try { d(); } catch (Exception ex) { App.Log("Pełny ekran filmu: " + ex.Message); } }
+        if (_cover is not null) SetCover(null);
     }
 
     Grid _backdrop;
@@ -471,6 +501,7 @@ public sealed class MainWindow : Window
 
     public void ShowShell()
     {
+        DropCover();
         _shell?.Detach();
         _host.Children.Clear();
         _shell = new Shell(this);
@@ -916,6 +947,7 @@ public sealed class MainWindow : Window
                 var po = Client.HandlerCounts;
                 App.Log(po == przed ? $"Przebudowy: OK ({po})" : $"Przebudowy: WYCIEK — przed {przed}, po 5 przebudowach {po}");
             }
+            if (Options.View.StartsWith("film")) await Ui.MediaViews.DemoRun(Options.View); // 6.10: odtwarzacz filmów (włączenie, pauza, pełny ekran)
             if (Options.View == "menu") _shell?.DemoMenu();
             if (Options.View == "confirm") _shell?.DemoConfirm();
             if (Options.View == "screenpick" && _shell is { } sp) Ui.ScreenPicker.Show(sp);
@@ -934,6 +966,12 @@ public sealed class MainWindow : Window
             if (Options.View == "menu" && popups.FirstOrDefault(p => p.Child is not null) is { Child: { } mc }) target = mc; // samo menu (dymki nie wchodzą na zrzut okna)
             if (Options.View == "tray" && Ui.TrayMenu.DemoRoot is { } tr) target = tr;
             await SavePng(target, path);
+            // 6.10: obraz z odtwarzacza nie wchodzi na zrzut z RenderTargetBitmap — dodatkowo zrzut okna (PrintWindow) i ekranu w miejscu okna
+            if (Options.View.StartsWith("film"))
+            {
+                App.Log("Film (zrzut okna): " + ScreenSources.SaveWindow(Hwnd, path.Replace(".png", "-okno.png"), fromScreen: false));
+                App.Log("Film (zrzut ekranu): " + ScreenSources.SaveWindow(Hwnd, path.Replace(".png", "-ekran.png"), fromScreen: true));
+            }
             // lista rozwijana / kalendarz / godzina: osobny zrzut samej karty (wyskakujące nie wchodzą na zrzut okna)
             if (Options.View is "dropdown" or "calendar" or "timepick" && popups.LastOrDefault(p => p.Child is Border) is { Child: { } pc })
                 await SavePng(pc, path.Replace(".png", "-lista.png"));
